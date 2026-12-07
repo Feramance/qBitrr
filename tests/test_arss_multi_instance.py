@@ -736,6 +736,47 @@ class TestWorkerQbitPreflight(unittest.TestCase):
         self.assertEqual(arr._min_free_space_bytes, 0)
 
 
+class TestFreeSpaceGuard(unittest.TestCase):
+    """Cover pause and resume across qBittorrent download state names."""
+
+    def test_keeps_space_paused_downloads_stopped_until_they_fit(self) -> None:
+        for state in ("pausedDL", "stoppedDL"):
+            with self.subTest(state=state):
+                worker = TorrentPolicyManager.__new__(TorrentPolicyManager)
+                worker.current_free_space = 10
+                worker.pause_by_instance = defaultdict(set)
+                worker.resume_by_instance = defaultdict(set)
+                torrent = qbittorrentapi.TorrentDictionary(
+                    {"hash": "hash1", "state": "stalledDL", "amount_left": 10}, client=MagicMock()
+                )
+                tag = "qBitrr-free_space_paused"
+
+                with (
+                    patch.object(worker, "add_tags") as add_tags,
+                    patch.object(worker, "remove_tags") as remove_tags,
+                    patch.object(worker, "in_tags", return_value=True) as in_tags,
+                ):
+                    worker._process_single_torrent(torrent, "vpn")
+                    add_tags.assert_called_once_with(torrent, [tag], "vpn")
+                    self.assertEqual(worker.pause_by_instance.pop("vpn"), {"hash1"})
+
+                    torrent["state"] = state
+                    add_tags.reset_mock()
+                    remove_tags.reset_mock()
+                    worker._process_single_torrent(torrent, "vpn")
+                    remove_tags.assert_called_once_with(torrent, ["qBitrr-allowed_seeding"], "vpn")
+                    add_tags.assert_called_once_with(torrent, [tag], "vpn")
+                    self.assertFalse(worker.pause_by_instance)
+                    self.assertFalse(worker.resume_by_instance)
+                    self.assertEqual(worker.current_free_space, 10)
+
+                    worker.current_free_space = 11
+                    worker._process_single_torrent(torrent, "vpn")
+                    in_tags.assert_called_once_with(torrent, tag, "vpn")
+                    self.assertEqual(worker.resume_by_instance["vpn"], {"hash1"})
+                    self.assertEqual(worker.current_free_space, 1)
+
+
 class TestFilePriorityRouting(unittest.TestCase):
     """Ensure file-priority updates target the owning qBittorrent instance."""
 
