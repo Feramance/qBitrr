@@ -1,5 +1,23 @@
 # Changelog
 
+## v5.14.10-1 (07/12/2026)
+
+### 🐛 Bug Fixes
+- [[patch] fix: keep qBittorrent 5 downloads paused when disk space is low (#670)](https://github.com/Feramance/qBitrr/commit/1d6bc9bcfef006f692d23f83153b5fe60aa32fc6) - @Feramance
+
+### 🔧 Maintenance
+- [chore(deps-dev): patch cross-spawn Windows command injection](https://github.com/Feramance/qBitrr/commit/4af5a54bb0f45476dc63506b084651ad954cf238) - @Feramance
+- [chore(deps-dev): bump minimatch](https://github.com/Feramance/qBitrr/commit/c739847e1e330e8f4428b9c9416a16ea51083a77) - @Feramance
+- [chore(deps-dev): bump eslint from 10.13.0 to 10.16.0 in /webui](https://github.com/Feramance/qBitrr/commit/7fe6dd1fb9912d3acaff21c198c1bc8b8e22f425) - @Feramance
+- [chore(deps-dev): bump autoprefixer from 10.6.1 to 10.7.0 in /webui](https://github.com/Feramance/qBitrr/commit/44b045d3e7e2b9282767f9a3593c207b995d8cb4) - @Feramance
+- [chore(deps-dev): bump globals from 17.11.0 to 17.14.0 in /webui](https://github.com/Feramance/qBitrr/commit/345726fffb6a4e302c55248713f6a5729fbb3214) - @Feramance
+- [chore(deps-dev): bump eslint-plugin-react-refresh in /webui](https://github.com/Feramance/qBitrr/commit/38a72a0d156cc7768e7043688b13f01fa782c2ad) - @Feramance
+- [chore(deps): bump github/codeql-action from 4.39.1 to 4.39.5](https://github.com/Feramance/qBitrr/commit/b6cb26b2ba6b39fc23184676fb008987c3e28ff7) - @Feramance
+- [[pre-commit.ci] pre-commit autoupdate](https://github.com/Feramance/qBitrr/commit/59d5904a880f79c000c60dc7c8d1b3aa48013e23) - @Feramance
+- [chore(deps): bump docker/login-action from 4.7.0 to 4.8.0](https://github.com/Feramance/qBitrr/commit/3829a75008c6d2b8d889e4adb6d5bc64006ee984) - @Feramance
+
+---
+
 ## v5.14.9-5 (30/11/2026)
 
 ### 🔧 Maintenance
