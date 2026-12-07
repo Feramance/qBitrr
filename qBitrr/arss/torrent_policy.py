@@ -38,6 +38,9 @@ if TYPE_CHECKING:
     from qBitrr.arss.manager import ArrManager
 
 
+_PAUSED_DOWNLOAD_STATES = (TorrentStates.PAUSED_DOWNLOAD, TorrentStates.STOPPED_DOWNLOAD)
+
+
 class TorrentPolicyManager(ArrBase):
     """
     Single global worker handling tracker sorting and free-space policy.
@@ -225,11 +228,12 @@ class TorrentPolicyManager(ArrBase):
 
     @staticmethod
     def is_free_space_download_state(torrent: TorrentDictionary) -> bool:
+        """Return whether the torrent is a download eligible for free-space checks."""
         return torrent.state_enum in (
             TorrentStates.DOWNLOADING,
             TorrentStates.STALLED_DOWNLOAD,
             TorrentStates.QUEUED_DOWNLOAD,
-            TorrentStates.PAUSED_DOWNLOAD,
+            *_PAUSED_DOWNLOAD_STATES,
             TorrentStates.FORCED_DOWNLOAD,
             TorrentStates.METADATA_DOWNLOAD,
             TorrentStates.FORCED_METADATA_DOWNLOAD,
@@ -274,26 +278,24 @@ class TorrentPolicyManager(ArrBase):
     ):
         self.pause_by_instance[instance_name].add(torrent.hash)
 
-    def _process_single_torrent(self, torrent, instance_name: str = "default"):
+    def _process_single_torrent(
+        self, torrent: TorrentDictionary, instance_name: str = "default"
+    ) -> None:
         if self.is_free_space_download_state(torrent):
             free_space_test = self.current_free_space - torrent["amount_left"]
-            if torrent.state_enum != TorrentStates.PAUSED_DOWNLOAD and free_space_test <= 0:
+            paused = torrent.state_enum in _PAUSED_DOWNLOAD_STATES
+            if free_space_test <= 0:
                 self.add_tags(torrent, ["qBitrr-free_space_paused"], instance_name)
                 self.remove_tags(torrent, ["qBitrr-allowed_seeding"], instance_name)
-                self._process_single_torrent_pause_disk_space(torrent, instance_name)
-            elif torrent.state_enum == TorrentStates.PAUSED_DOWNLOAD and free_space_test <= 0:
-                self.add_tags(torrent, ["qBitrr-free_space_paused"], instance_name)
-                self.remove_tags(torrent, ["qBitrr-allowed_seeding"], instance_name)
-            elif torrent.state_enum != TorrentStates.PAUSED_DOWNLOAD and free_space_test > 0:
+                if not paused:
+                    self._process_single_torrent_pause_disk_space(torrent, instance_name)
+            elif not paused:
                 self.remove_tags(torrent, ["qBitrr-free_space_paused"], instance_name)
-            elif torrent.state_enum == TorrentStates.PAUSED_DOWNLOAD and free_space_test > 0:
-                if self.in_tags(torrent, "qBitrr-free_space_paused", instance_name):
-                    self.resume_by_instance[instance_name].add(torrent.hash)
+            elif self.in_tags(torrent, "qBitrr-free_space_paused", instance_name):
+                self.resume_by_instance[instance_name].add(torrent.hash)
             if free_space_test > 0:
                 self.current_free_space = free_space_test
-        elif not self.is_free_space_download_state(torrent) and self.in_tags(
-            torrent, "qBitrr-free_space_paused", instance_name
-        ):
+        elif self.in_tags(torrent, "qBitrr-free_space_paused", instance_name):
             self.remove_tags(torrent, ["qBitrr-free_space_paused"], instance_name)
 
     def _process_resume(self) -> None:

@@ -17,6 +17,7 @@
 ## Unreleased
 
 ### Bug Fixes
+- Keep downloads paused on qBittorrent 5.x until enough disk space is available (#665).
 - Explain refused torrent removals, back off unchanged candidates for five minutes, and report actual removal outcomes separately (#639).
 - Remove verified empty metadata-stuck magnets after removal policies clear, and prevent them from blocking cleanup of other torrents sharing their save folder (#637, #527).
 
