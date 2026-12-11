@@ -100,6 +100,7 @@ class TorrentInspect:
             TorrentStates.UPLOADING,
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
         )
 
@@ -117,6 +118,7 @@ class TorrentInspect:
             TorrentStates.UPLOADING,
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
             TorrentStates.FORCED_UPLOAD,
             TorrentStates.CHECKING_UPLOAD,

@@ -77,6 +77,7 @@
 ## Unreleased
 
 ### Bug Fixes
+- Treat qBittorrent 5.x `stoppedUP` like `pausedUP`, so finished stopped torrents are inspected, checked against seeding limits and no longer resumed every loop (#673).
 - Keep downloads paused on qBittorrent 5.x until enough disk space is available (#665).
 - Explain refused torrent removals, back off unchanged candidates for five minutes, and report actual removal outcomes separately (#639).
 - Remove verified empty metadata-stuck magnets after removal policies clear, and prevent them from blocking cleanup of other torrents sharing their save folder (#637, #527).

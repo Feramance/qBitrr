@@ -178,6 +178,7 @@ class TorrentLimits:
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
         )
         is_downloading = torrent.state_enum in (
             TorrentStates.DOWNLOADING,

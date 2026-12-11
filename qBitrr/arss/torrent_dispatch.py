@@ -332,6 +332,12 @@ class TorrentDispatch:
         elif (
             torrent.state_enum in (TorrentStates.STOPPED_DOWNLOAD, TorrentStates.STOPPED_UPLOAD)
             and leave_alone
+            # A finished torrent must pass file inspection before it is resumed;
+            # otherwise a share-limit stop/resume cycle keeps it from ever being inspected.
+            and not (
+                torrent.state_enum == TorrentStates.STOPPED_UPLOAD
+                and torrent.hash not in self.cleaned_torrents
+            )
             and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
             and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
         ):
@@ -434,7 +440,8 @@ class TorrentDispatch:
             torrent.added_on > 0
             and torrent.completion_on
             and torrent.amount_left == 0
-            and torrent.state_enum != TorrentStates.PAUSED_UPLOAD
+            and torrent.state_enum
+            not in (TorrentStates.PAUSED_UPLOAD, TorrentStates.STOPPED_UPLOAD)
             and self.is_complete_state(torrent)
             and torrent.content_path
             and torrent.completion_on < time_now - 60
@@ -454,7 +461,8 @@ class TorrentDispatch:
             self._process_single_torrent_uploading(torrent, leave_alone, instance_name)
         # Mark a torrent for deletion
         elif (
-            torrent.state_enum != TorrentStates.PAUSED_DOWNLOAD
+            torrent.state_enum
+            not in (TorrentStates.PAUSED_DOWNLOAD, TorrentStates.STOPPED_DOWNLOAD)
             and torrent.state_enum.is_downloading
             and time_now > torrent.added_on + self.ignore_torrents_younger_than
             and 0 < maximum_eta < torrent.eta
