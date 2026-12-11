@@ -129,6 +129,32 @@ class TestStoppedUploadDispatch(unittest.TestCase):
         self.assertIn(torrent.hash, self.arr.resume_by_instance["default"])
         self.arr._process_single_torrent_process_files.assert_not_called()
 
+    def test_recently_resumed_stopped_upload_is_still_inspected_first(self) -> None:
+        """A ``stoppedUP`` torrent in the resume cache is not resumed again before inspection."""
+        torrent = _finished_torrent(TorrentStates.STOPPED_UPLOAD)
+        self.arr.timed_ignore_cache.add(torrent.hash)
+
+        self.arr._process_single_torrent(torrent, "default")
+
+        self.assertNotIn(torrent.hash, self.arr.resume_by_instance["default"])
+        self.arr._process_single_torrent_process_files.assert_called_once()
+
+    def test_ignored_finished_torrent_is_not_resumed(self) -> None:
+        """A finished stopped torrent tagged ``qBitrr-ignored`` is never resumed."""
+        for state in FINISHED_STOPPED_STATES:
+            with self.subTest(state=state):
+                torrent = _finished_torrent(state)
+                self.arr.cleaned_torrents = {torrent.hash}
+                self.arr.resume_by_instance = defaultdict(set)
+                self.arr.in_tags = MagicMock(
+                    side_effect=lambda _t, tag, *_a: tag == "qBitrr-ignored"
+                )
+                self.arr._process_single_torrent_unprocessed = MagicMock()
+
+                self.arr._process_single_torrent(torrent, "default")
+
+                self.assertNotIn(torrent.hash, self.arr.resume_by_instance["default"])
+
 
 if __name__ == "__main__":
     unittest.main()

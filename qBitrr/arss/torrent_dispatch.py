@@ -300,6 +300,13 @@ class TorrentDispatch:
                 torrent, ["qBitrr-allowed_seeding", "qBitrr-free_space_paused"], instance_name
             )
 
+        # A finished torrent stopped by qBittorrent 5 (stoppedUP) must pass file inspection
+        # before any resume; otherwise a share-limit stop/resume cycle can skip inspection.
+        awaiting_inspection = (
+            torrent.state_enum == TorrentStates.STOPPED_UPLOAD
+            and torrent.hash not in self.cleaned_torrents
+        )
+
         if (
             self.custom_format_unmet_search
             and self.custom_format_unmet_check(torrent)
@@ -332,12 +339,7 @@ class TorrentDispatch:
         elif (
             torrent.state_enum in (TorrentStates.STOPPED_DOWNLOAD, TorrentStates.STOPPED_UPLOAD)
             and leave_alone
-            # A finished torrent must pass file inspection before it is resumed;
-            # otherwise a share-limit stop/resume cycle keeps it from ever being inspected.
-            and not (
-                torrent.state_enum == TorrentStates.STOPPED_UPLOAD
-                and torrent.hash not in self.cleaned_torrents
-            )
+            and not awaiting_inspection
             and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
             and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
         ):
@@ -367,7 +369,7 @@ class TorrentDispatch:
             and torrent.hash not in self.cleaned_torrents
         ):
             self._process_single_torrent_process_files(torrent, True, instance_name)
-        elif torrent.hash in self.timed_ignore_cache:
+        elif torrent.hash in self.timed_ignore_cache and not awaiting_inspection:
             if (
                 torrent.state_enum
                 in (TorrentStates.STOPPED_DOWNLOAD, TorrentStates.STOPPED_UPLOAD)
@@ -494,7 +496,11 @@ class TorrentDispatch:
                     return
                 # A downloading torrent is not stalled, parse its contents.
                 self._process_single_torrent_process_files(torrent, instance_name=instance_name)
-        elif self.is_complete_state(torrent) and leave_alone:
+        elif (
+            self.is_complete_state(torrent)
+            and leave_alone
+            and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
+        ):
             self._process_single_completed_paused_torrent(torrent, leave_alone, instance_name)
         else:
             self._process_single_torrent_unprocessed(torrent)
