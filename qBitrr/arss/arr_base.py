@@ -595,7 +595,9 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         self.downloads_with_bad_error_message_blocklist = set()
         self.needs_cleanup = False
         self._warned_no_seeding_limits = False
-        self._torrent_important_trackers_cache: dict[str, tuple[set[str], set[str]]] = {}
+        self._torrent_important_trackers_cache: dict[
+            tuple[str, str], tuple[set[str], set[str]]
+        ] = {}
 
         self.last_search_description: str | None = None
         self.last_search_timestamp: str | None = None
@@ -614,7 +616,7 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         self.expiring_bool = ExpiringSet(max_age_seconds=10)
         self.session = requests.Session()
         atexit.register(self.session.close)
-        self.cleaned_torrents = set()
+        self.cleaned_torrents: set[tuple[str, str]] = set()
         self.search_api_command = None
 
         self._webui_db_loaded = False
@@ -812,11 +814,16 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
 
     def _get_primary_qbit_client(self) -> qbittorrentapi.Client | None:
         """Get the first configured qBit client, preferring a dedicated child session."""
+        primary = self._get_primary_qbit_client_with_instance()
+        return primary[1] if primary is not None else None
+
+    def _get_primary_qbit_client_with_instance(self) -> tuple[str, qbittorrentapi.Client] | None:
+        """Return the primary client together with the instance that owns its actions."""
         qbit_manager = self.manager.qbit_manager
         for instance_name in qbit_manager.get_all_instances():
             client = self._get_qbit_client(instance_name)
             if client is not None:
-                return client
+                return instance_name, client
         return None
 
     def _is_qbit_instance_reachable(self, instance_name: str) -> bool:
@@ -2511,6 +2518,9 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         → ``_process_single_torrent_*`` (inspector) → ``process`` → ``_process_*`` (batch).
         """
         self._sync_loop_settings_from_config()
+        # A resume must be authorized again by this poll's owning Arr.
+        self.resume_by_instance.clear()
+        self.resume.clear()
         self._reset_removal_requests()
         try:
             try:
@@ -2853,12 +2863,19 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         self,
         torrent: qbittorrentapi.TorrentDictionary,
         *,
+        instance_name: str | None = None,
         use_cache: bool = True,
         for_queue_sort_priority: bool = False,
     ) -> tuple[set[str], set[str]]:
+        """Resolve tracker configuration and cache it only for a known torrent owner."""
         torrent_hash = getattr(torrent, "hash", "")
-        if use_cache and torrent_hash and not for_queue_sort_priority:
-            if cached := self._torrent_important_trackers_cache.get(torrent_hash):
+        cache_key = (
+            (instance_name, torrent_hash.lower())
+            if instance_name and torrent_hash and use_cache and not for_queue_sort_priority
+            else None
+        )
+        if cache_key is not None:
+            if cached := self._torrent_important_trackers_cache.get(cache_key):
                 return cached
         try:
             current_tracker_urls = {
@@ -2915,8 +2932,8 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         if not for_queue_sort_priority:
             monitored_trackers = monitored_trackers.union(need_to_be_added)
         result = (need_to_be_added, monitored_trackers)
-        if use_cache and torrent_hash and not for_queue_sort_priority:
-            self._torrent_important_trackers_cache[torrent_hash] = result
+        if cache_key is not None:
+            self._torrent_important_trackers_cache[cache_key] = result
         return result
 
     @staticmethod

@@ -22,6 +22,7 @@ from qBitrr.arss.arr_shared import (
     get_failed_category_effective,
     get_recheck_category_effective,
 )
+from qBitrr.arss.torrent_limits import HnRStatus
 
 
 class TorrentDispatch:
@@ -32,12 +33,17 @@ class TorrentDispatch:
         managed_tag_pool: frozenset[str] | None = None,
     ):
         """Synchronize tracker settings and tags without erasing uncleared obligations."""
-        if torrent.hash in self.tracker_delay:
-            return
-        self.tracker_delay.add(torrent.hash)
+        owner = instance_name if instance_name != "default" else None
+        if owner is not None:
+            tracker_key = (owner, torrent.hash.lower())
+            if tracker_key in self.tracker_delay:
+                return
+            self.tracker_delay.add(tracker_key)
         _remove_urls = set()
         try:
-            need_to_be_added, monitored_trackers = self._get_torrent_important_trackers(torrent)
+            need_to_be_added, monitored_trackers = self._get_torrent_important_trackers(
+                torrent, instance_name=owner
+            )
         except _TrackerDataUnavailable:
             return
         tracker_set_changed = False
@@ -79,11 +85,12 @@ class TorrentDispatch:
                 torrent.remove_trackers(_remove_urls)
             tracker_set_changed = True
         if tracker_set_changed:
-            self._torrent_important_trackers_cache.pop(torrent.hash, None)
+            if owner is not None:
+                self._torrent_important_trackers_cache.pop(tracker_key, None)
             # Tracker membership changed (add/remove), so recompute from fresh data.
             try:
                 _, monitored_trackers = self._get_torrent_important_trackers(
-                    torrent, use_cache=False
+                    torrent, instance_name=owner, use_cache=False
                 )
             except _TrackerDataUnavailable:
                 return
@@ -191,7 +198,7 @@ class TorrentDispatch:
             )
             or (
                 torrent.availability < 1
-                and torrent.hash in self.cleaned_torrents
+                and (instance_name, torrent.hash.lower()) in self.cleaned_torrents
                 and torrent.state_enum in (TorrentStates.DOWNLOADING)
                 and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
@@ -241,7 +248,7 @@ class TorrentDispatch:
         torrent: qbittorrentapi.TorrentDictionary,
         instance_name: str = "default",
         managed_tag_pool: frozenset[str] | None = None,
-    ):
+    ) -> None:
         """Classify one torrent and queue actions for its owning client."""
         torrent._qbitrr_instance = instance_name if instance_name != "default" else None
         if torrent.category != get_recheck_category_effective():
@@ -295,31 +302,50 @@ class TorrentDispatch:
             self.stalled_delay == -1 and torrent.state_enum.is_downloading
         )
 
-        if self.in_tags(torrent, "qBitrr-ignored", instance_name):
+        ignored = self.in_tags(torrent, "qBitrr-ignored", instance_name)
+        if ignored:
             self.remove_tags(
                 torrent, ["qBitrr-allowed_seeding", "qBitrr-free_space_paused"], instance_name
             )
 
-        # A finished torrent stopped by qBittorrent 5 (stoppedUP) must pass file inspection
-        # before any resume; otherwise a share-limit stop/resume cycle can skip inspection.
-        awaiting_inspection = (
-            torrent.state_enum == TorrentStates.STOPPED_UPLOAD
-            and torrent.hash not in self.cleaned_torrents
+        inspection_key = (instance_name, torrent.hash.lower())
+        paused_upload = torrent.state_enum in (
+            TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
+        )
+        ignored_complete = ignored and self.is_complete_state(torrent)
+        if paused_upload or ignored_complete:
+            # A failed resume is retained by the batch. Reclassify it before retrying.
+            if pending_resume := self.resume_by_instance.get(instance_name):
+                pending_resume.discard(torrent.hash)
+        if ignored_complete:
+            self.cleaned_torrents.discard(inspection_key)
+            self.change_priority_by_instance.get(instance_name, {}).pop(torrent.hash, None)
+        if (paused_upload or ignored_complete) and (
+            torrent.hash in self.resume
+            or (ignored_complete and torrent.hash in self.change_priority)
+        ):
+            primary = self._get_primary_qbit_client_with_instance()
+            if primary is not None and primary[0] == instance_name:
+                self.resume.discard(torrent.hash)
+                if ignored_complete:
+                    self.change_priority.pop(torrent.hash, None)
+
+        seed_removal_due = (
+            remove_torrent and not leave_alone and torrent.amount_left == 0 and not ignored
         )
 
-        if (
+        custom_format_removal_due = (
             self.custom_format_unmet_search
-            and self.custom_format_unmet_check(torrent)
-            and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
+            and leave_alone is not None
+            and not ignored
             and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
-        ):
+            and self.custom_format_unmet_check(torrent)
+        )
+
+        if custom_format_removal_due and not paused_upload:
             self._process_single_torrent_delete_cfunmet(torrent, instance_name)
-        elif (
-            remove_torrent
-            and not leave_alone
-            and torrent.amount_left == 0
-            and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
-        ):
+        elif seed_removal_due and not paused_upload:
             self._process_single_torrent_delete_ratio_seed(
                 torrent,
                 limit_meta=(_data_settings, _data_torrent),
@@ -334,14 +360,34 @@ class TorrentDispatch:
         elif self._is_missing_files_torrent(torrent):
             # Missing-files requests still pass the shared final removal checks.
             self._process_single_torrent_missing_files(torrent, instance_name)
-        elif self.is_ignored_state(torrent):
+        elif ignored_complete or self.is_ignored_state(torrent):
             self._process_single_torrent_ignored(torrent)
+        elif paused_upload:
+            if custom_format_removal_due:
+                status = self._process_single_torrent_delete_cfunmet(torrent, instance_name)
+            elif seed_removal_due:
+                status = self._process_single_torrent_delete_ratio_seed(
+                    torrent,
+                    limit_meta=(_data_settings, _data_torrent),
+                    instance_name=instance_name,
+                )
+            else:
+                status = None
+            if status is HnRStatus.CLEARED:
+                return
+            if status is not None:
+                leave_alone = status is HnRStatus.UNMET
+            if inspection_key not in self.cleaned_torrents:
+                self._process_single_torrent_process_files(torrent, instance_name=instance_name)
+            elif leave_alone and not self.in_tags(
+                torrent, "qBitrr-free_space_paused", instance_name
+            ):
+                self._process_single_completed_paused_torrent(torrent, leave_alone, instance_name)
         elif (
-            torrent.state_enum in (TorrentStates.STOPPED_DOWNLOAD, TorrentStates.STOPPED_UPLOAD)
+            torrent.state_enum == TorrentStates.STOPPED_DOWNLOAD
             and leave_alone
-            and not awaiting_inspection
             and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
-            and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
+            and not ignored
         ):
             self.resume_by_instance[instance_name].add(torrent.hash)
             self.logger.debug(
@@ -365,14 +411,13 @@ class TorrentDispatch:
         elif (
             torrent.state_enum.is_downloading
             and not self._is_metadata_stuck_state(torrent)
-            and torrent.hash not in self.special_casing_file_check
-            and torrent.hash not in self.cleaned_torrents
+            and inspection_key not in self.special_casing_file_check
+            and inspection_key not in self.cleaned_torrents
         ):
             self._process_single_torrent_process_files(torrent, True, instance_name)
-        elif torrent.hash in self.timed_ignore_cache and not awaiting_inspection:
+        elif inspection_key in self.timed_ignore_cache:
             if (
-                torrent.state_enum
-                in (TorrentStates.STOPPED_DOWNLOAD, TorrentStates.STOPPED_UPLOAD)
+                torrent.state_enum == TorrentStates.STOPPED_DOWNLOAD
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
                 and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
             ):
@@ -401,7 +446,7 @@ class TorrentDispatch:
             and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
             and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
             and other_cleanup_allowed
-        ) and torrent.hash in self.cleaned_torrents:
+        ) and inspection_key in self.cleaned_torrents:
             self._process_single_torrent_percentage_threshold(torrent, maximum_eta, instance_name)
         # Ignore torrents which have been submitted to their respective Arr
         # instance for import. Resolve the owning category through ArrManager so
@@ -416,7 +461,7 @@ class TorrentDispatch:
                 )
             )
             and torrent.hash in self.manager.managed_objects[_owner_key].sent_to_scan_hashes
-            and torrent.hash in self.cleaned_torrents
+            and inspection_key in self.cleaned_torrents
         ):
             self._process_single_torrent_already_sent_to_scan(torrent)
 
@@ -426,12 +471,12 @@ class TorrentDispatch:
             self._process_single_torrent_errored(torrent, instance_name)
         # A torrent can complete between polling loops (or before qBitrr starts).
         # It must still pass file inspection before it can be submitted to Arr.
-        elif self.is_complete_state(torrent) and torrent.hash not in self.cleaned_torrents:
+        elif self.is_complete_state(torrent) and inspection_key not in self.cleaned_torrents:
             self._process_single_torrent_process_files(torrent, instance_name=instance_name)
             # Inspection can complete without any priority changes. Queue the
             # import immediately so a queueing transition cannot strand the
             # torrent in PAUSED_UPLOAD before the next polling cycle.
-            if torrent.hash in self.cleaned_torrents:
+            if inspection_key in self.cleaned_torrents:
                 self._process_single_torrent_fully_completed_torrent(
                     torrent, leave_alone, instance_name
                 )
@@ -442,8 +487,6 @@ class TorrentDispatch:
             torrent.added_on > 0
             and torrent.completion_on
             and torrent.amount_left == 0
-            and torrent.state_enum
-            not in (TorrentStates.PAUSED_UPLOAD, TorrentStates.STOPPED_UPLOAD)
             and self.is_complete_state(torrent)
             and torrent.content_path
             and torrent.completion_on < time_now - 60
@@ -459,7 +502,7 @@ class TorrentDispatch:
             and torrent.added_on > 0
             and torrent.content_path
             and self.seeding_mode_global_remove_torrent != -1
-        ) and torrent.hash in self.cleaned_torrents:
+        ) and inspection_key in self.cleaned_torrents:
             self._process_single_torrent_uploading(torrent, leave_alone, instance_name)
         # Mark a torrent for deletion
         elif (
@@ -483,7 +526,7 @@ class TorrentDispatch:
                     time_now > torrent.added_on + self.ignore_torrents_younger_than
                     and torrent.availability < 1
                 )
-                and torrent.hash in self.cleaned_torrents
+                and inspection_key in self.cleaned_torrents
                 and self.is_downloading_state(torrent)
                 and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
@@ -491,7 +534,7 @@ class TorrentDispatch:
             ):
                 self._process_single_torrent_stalled_torrent(torrent, "Unavailable", instance_name)
             else:
-                if torrent.hash in self.cleaned_torrents:
+                if inspection_key in self.cleaned_torrents:
                     self._process_single_torrent_already_cleaned_up(torrent)
                     return
                 # A downloading torrent is not stalled, parse its contents.
@@ -499,7 +542,7 @@ class TorrentDispatch:
         elif (
             self.is_complete_state(torrent)
             and leave_alone
-            and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
+            and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
         ):
             self._process_single_completed_paused_torrent(torrent, leave_alone, instance_name)
         else:

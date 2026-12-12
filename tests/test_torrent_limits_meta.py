@@ -35,7 +35,7 @@ class _LimitsHarness(TorrentLimits):
         self._tracker = tracker or {}
         self.monitored_trackers: list[dict] = []
 
-    def _get_torrent_important_trackers(self, torrent):  # noqa: ARG002
+    def _get_torrent_important_trackers(self, torrent, *, instance_name=None):  # noqa: ARG002
         return set(), {"https://tracker.example/announce"}
 
     def _get_most_important_tracker_and_tags(self, monitored_trackers, removed):  # noqa: ARG002
