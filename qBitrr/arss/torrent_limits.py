@@ -13,6 +13,7 @@ import math
 import re
 import time
 from datetime import datetime, timedelta
+from enum import Enum, auto
 
 import qbittorrentapi
 from qbittorrentapi import TorrentStates
@@ -24,6 +25,14 @@ from qBitrr.arss.arr_shared import (
     with_retry,
 )
 from qBitrr.duration_config import _DURATION_PATTERN, _MAX_DURATION_STRING_LEN, parse_duration
+
+
+class HnRStatus(Enum):
+    """Result of evaluating all applicable hit-and-run obligations."""
+
+    CLEARED = auto()
+    UNMET = auto()
+    UNVERIFIED = auto()
 
 
 class TorrentLimits:
@@ -38,7 +47,12 @@ class TorrentLimits:
         return "disabled"
 
     def _get_torrent_limit_meta(
-        self, torrent: qbittorrentapi.TorrentDictionary, *, seeding_policy=None, trackers=None
+        self,
+        torrent: qbittorrentapi.TorrentDictionary,
+        *,
+        instance_name: str | None = None,
+        seeding_policy=None,
+        trackers=None,
     ):
         """Return effective configured and native limits for the supplied torrent policy."""
 
@@ -75,7 +89,9 @@ class TorrentLimits:
             return global_value
 
         if trackers is None:
-            _, monitored_trackers = self._get_torrent_important_trackers(torrent)
+            _, monitored_trackers = self._get_torrent_important_trackers(
+                torrent, instance_name=instance_name
+            )
             most_important_tracker, _unique_tags = self._get_most_important_tracker_and_tags(
                 monitored_trackers, {}
             )
@@ -166,7 +182,8 @@ class TorrentLimits:
 
     def _should_leave_alone(
         self, torrent: qbittorrentapi.TorrentDictionary, instance_name: str = "default"
-    ) -> tuple[bool, int, bool, dict | None, dict | None]:
+    ) -> tuple[bool | None, int, bool, dict | None, dict | None]:
+        """Return the seeding decision, using None when paused-upload policy is unavailable."""
         self._touch_stalled_up_since(torrent)
         return_value = True
         remove_torrent = False
@@ -178,6 +195,7 @@ class TorrentLimits:
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
         )
         is_downloading = torrent.state_enum in (
             TorrentStates.DOWNLOADING,
@@ -190,13 +208,20 @@ class TorrentLimits:
         )
 
         try:
-            data_settings, data_torrent = self._get_torrent_limit_meta(torrent)
+            data_settings, data_torrent = self._get_torrent_limit_meta(
+                torrent, instance_name=instance_name if instance_name != "default" else None
+            )
         except _TrackerDataUnavailable:
             self.logger.warning(
                 "Skipping tracker-dependent seeding checks for torrent '%s' (%s) this pass",
                 getattr(torrent, "name", "<unknown>"),
                 getattr(torrent, "hash", "<unknown>"),
             )
+            if self.seeding_mode_global_remove_torrent != -1 and torrent.state_enum in (
+                TorrentStates.PAUSED_UPLOAD,
+                TorrentStates.STOPPED_UPLOAD,
+            ):
+                return None, self.maximum_eta, False, None, None
             return return_value, self.maximum_eta, remove_torrent, None, None
         self.logger.trace("Config Settings for torrent [%s]: %r", torrent.name, data_settings)
         self.logger.trace("Torrent Settings for torrent [%s]: %r", torrent.name, data_torrent)
@@ -539,6 +564,20 @@ class TorrentLimits:
         client: qbittorrentapi.Client | None = None,
     ) -> bool:
         """Require verified clearance for every applicable tracker and category obligation."""
+        return (
+            self._hnr_status(torrent, reason, instance_name=instance_name, client=client)
+            is HnRStatus.CLEARED
+        )
+
+    def _hnr_status(
+        self,
+        torrent: qbittorrentapi.TorrentDictionary,
+        reason: str,
+        *,
+        instance_name: str | None = None,
+        client: qbittorrentapi.Client | None = None,
+    ) -> HnRStatus:
+        """Evaluate protection on the owning client and distinguish unmet from unknown."""
         from qBitrr.arss.qbit_side_effects import (
             is_metadata_only_torrent,
             resolve_removal_torrent,
@@ -562,10 +601,10 @@ class TorrentLimits:
             if client is None:
                 current = resolve_removal_torrent(self, torrent.hash, instance_name)
                 if current is None:
-                    return False
+                    return HnRStatus.UNVERIFIED
                 instance_name, client, torrent = current
             if is_metadata_only_torrent(client, torrent):
-                return True
+                return HnRStatus.CLEARED
             properties = client.torrents_properties(torrent_hash=torrent.hash)
             private = properties.get("is_private")
             trackers = list(client.torrents_trackers(torrent_hash=torrent.hash))
@@ -640,6 +679,7 @@ class TorrentLimits:
                 and any(_extract_tracker_host(t.url) not in hosts for t in actual)
             ):
                 raise ValueError("Private tracker has no verified clearance requirements")
+            unmet = False
             for policy in policies:
                 settings = {"hnr_clear_mode": mode(policy)}
                 for source, target, default in (
@@ -689,19 +729,24 @@ class TorrentLimits:
                     or torrent.progress > 1
                 ):
                     raise ValueError("Invalid torrent accounting")
-                if not self._hnr_safe_to_remove(torrent, settings):
-                    raise ValueError("Configured HnR obligations remain unmet")
-            return True
+                unmet |= not self._hnr_safe_to_remove(torrent, settings)
+            if not unmet:
+                return HnRStatus.CLEARED
         except Exception as exc:
-            self.logger.info(
-                "HnR blocked %s of %s on %s (%s): %s",
-                reason,
-                getattr(torrent, "name", "unknown"),
-                instance_name or "unknown client",
-                getattr(torrent, "hash", "unknown"),
-                str(exc) if isinstance(exc, ValueError) else type(exc).__name__,
-            )
-            return False
+            status = HnRStatus.UNVERIFIED
+            detail = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        else:
+            status = HnRStatus.UNMET
+            detail = "Configured HnR obligations remain unmet"
+        self.logger.info(
+            "HnR blocked %s of %s on %s (%s): %s",
+            reason,
+            getattr(torrent, "name", "unknown"),
+            instance_name or "unknown client",
+            getattr(torrent, "hash", "unknown"),
+            detail,
+        )
+        return status
 
     def _hnr_safe_to_remove(
         self, torrent: qbittorrentapi.TorrentDictionary, tracker_meta: dict

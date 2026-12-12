@@ -78,7 +78,7 @@ Use `:stable` for production (feature/fix releases). `:latest` also includes wee
 - **🎯 Request Integration** – Pull requests from Overseerr/Ombi, prioritize user-requested media
 - **📊 Quality Management** – RSS sync, queue refresh, profile switching, custom format enforcement
 - **🌱 Seeding Control** – Per-tracker settings, ratio/time limits, tracker injection
-- **🛡️ Hit and Run Protection** – Automatic HnR obligation tracking with configurable thresholds, partial download handling, and mandatory clearance before removal
+- **🛡️ Hit and Run Protection** – Configurable seeding obligations, partial download handling, automatic resume when more seeding is required, and mandatory clearance before removal
 - **💾 Disk Space Management** – Pause downloads when space is low and resume them when they fit, with configurable thresholds
 - **🔄 Auto-Updates** – GitHub release-based updates with scheduled cron support
 - **💻 Modern WebUI** – Live process monitoring, log viewer, Arr insights, config editor

@@ -194,6 +194,8 @@ class TestProcessErroredRouting(unittest.TestCase):
         arr.manager.qbit_manager.get_client.assert_called_once_with("vpn")
         client.torrents_recheck.assert_called_once_with(torrent_hashes=["hash1"])
         self.assertEqual(arr.recheck_by_instance, {})
+        arr.timed_ignore_cache.add.assert_called_once_with(("vpn", "hash1"))
+        arr.timed_ignore_cache_2.add.assert_called_once_with(("vpn", "hash1"))
 
     def test_retains_recheck_on_failure(self) -> None:
         arr = _bare_arr()
@@ -328,6 +330,17 @@ def _bare_arr_for_imports() -> Arr:
 class TestProcessImportsScanFailure(unittest.TestCase):
     """Ensure failed Arr import scans can be retried on a later loop."""
 
+    def test_missing_import_path_starts_grace_only_for_owning_client(self) -> None:
+        arr = _bare_arr_for_imports()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            torrent = MagicMock(hash="HASH1", name="Movie.2024")
+            torrent.content_path = str(Path(tmpdir) / "missing")
+            arr.import_torrents = [(torrent, "vpn")]
+
+            arr._process_imports()
+
+        self.assertEqual(arr.timed_ignore_cache, {("vpn", "hash1")})
+
     def test_does_not_mark_imported_when_scan_fails(self) -> None:
         arr = _bare_arr_for_imports()
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -338,7 +351,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
             torrent.hash = "abc123"
             torrent.name = "Movie.2024"
             torrent.content_path = str(content_path)
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("default", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with patch(
@@ -367,7 +380,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
             torrent.hash = "abc123"
             torrent.name = "Movie.2024"
             torrent.content_path = str(content_path)
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("vpn", torrent.hash))
             arr.import_torrents = [(torrent, "vpn")]
 
             with patch("qBitrr.arss.torrent_batch.execute_command") as execute_command:
@@ -396,7 +409,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
                 SimpleNamespace(name="Movie.2024.mkv"),
                 SimpleNamespace(name="setup.exe"),
             ]
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("default", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with patch("qBitrr.arss.torrent_batch.execute_command") as execute_command:
@@ -422,7 +435,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
                 SimpleNamespace(name="Movie.2024.mkv"),
                 SimpleNamespace(name="setup.exe"),
             ]
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("default", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with (
@@ -447,7 +460,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
             torrent = MagicMock(hash="abc123", name="Movie.2024", seeding_time=0)
             torrent.content_path = str(content_path)
             torrent.files = [SimpleNamespace(name="Movie.2024.mkv")]
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("default", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with (
@@ -476,7 +489,7 @@ class TestProcessImportsScanFailure(unittest.TestCase):
             torrent = MagicMock(hash="abc123", name="Movie.2024", seeding_time=0)
             torrent.content_path = str(content_path)
             torrent.files = [SimpleNamespace(name="Movie.2024/sample/clip.mkv")]
-            arr.cleaned_torrents.add(torrent.hash)
+            arr.cleaned_torrents.add(("default", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with patch("qBitrr.arss.torrent_batch.execute_command") as execute_command:
@@ -485,13 +498,14 @@ class TestProcessImportsScanFailure(unittest.TestCase):
             execute_command.assert_not_called()
             self.assertTrue(excluded_file.exists())
 
-    def test_does_not_import_until_priority_update_succeeds(self) -> None:
+    def test_does_not_import_until_owning_clients_priority_update_succeeds(self) -> None:
         arr = _bare_arr_for_imports()
         with tempfile.TemporaryDirectory() as tmpdir:
             content_path = Path(tmpdir) / "Movie.2024.mkv"
             content_path.touch()
             torrent = MagicMock(hash="abc123", name="Movie.2024")
             torrent.content_path = str(content_path)
+            arr.cleaned_torrents.add(("vpn", torrent.hash))
             arr.import_torrents = [(torrent, "default")]
 
             with patch("qBitrr.arss.torrent_batch.execute_command") as execute_command:
@@ -621,7 +635,9 @@ class TestLegacyDefaultClientRouting(unittest.TestCase):
                 "qBitrr.arss.qbit_side_effects.get_auto_pause_resume_effective", return_value=True
             ),
             patch("qBitrr.arss.qbit_side_effects.with_retry", side_effect=lambda fn, **_: fn()),
-            patch.object(arr, "_get_primary_qbit_client", return_value=legacy_client),
+            patch.object(
+                arr, "_get_primary_qbit_client_with_instance", return_value=("vpn", legacy_client)
+            ),
         ):
             arr._process_paused()
 
@@ -798,7 +814,7 @@ class TestFilePriorityRouting(unittest.TestCase):
             torrent_hash="hash1", file_ids=[1, 2], priority=0
         )
         self.assertEqual(arr.change_priority_by_instance, {})
-        self.assertIn("hash1", arr.cleaned_torrents)
+        self.assertIn(("vpn", "hash1"), arr.cleaned_torrents)
 
     def test_file_priority_retains_hash_on_failure(self) -> None:
         arr = _bare_arr()
@@ -817,7 +833,7 @@ class TestFilePriorityRouting(unittest.TestCase):
             arr._process_file_priority()
 
         self.assertEqual(dict(arr.change_priority_by_instance), {"vpn": {"hash1": [1, 2]}})
-        self.assertNotIn("hash1", arr.cleaned_torrents)
+        self.assertNotIn(("vpn", "hash1"), arr.cleaned_torrents)
 
     def test_legacy_file_priority_retains_hash_on_failure(self) -> None:
         arr = _bare_arr()
@@ -830,7 +846,9 @@ class TestFilePriorityRouting(unittest.TestCase):
         )
 
         with (
-            patch.object(arr, "_get_primary_qbit_client", return_value=legacy_client),
+            patch.object(
+                arr, "_get_primary_qbit_client_with_instance", return_value=("vpn", legacy_client)
+            ),
             patch("qBitrr.arss.torrent_batch.with_retry", side_effect=lambda fn, **_: fn()),
         ):
             arr._process_file_priority()
@@ -856,7 +874,9 @@ class TestFilePriorityRouting(unittest.TestCase):
         arr.change_priority_by_instance = defaultdict(dict)
         legacy_client = MagicMock()
 
-        with patch.object(arr, "_get_primary_qbit_client", return_value=legacy_client):
+        with patch.object(
+            arr, "_get_primary_qbit_client_with_instance", return_value=("vpn", legacy_client)
+        ):
             arr._process_file_priority()
 
         self.assertEqual(arr.change_priority, {"hash1": [1, 2]})
@@ -879,13 +899,37 @@ class TestLegacyResumeRetry(unittest.TestCase):
             patch(
                 "qBitrr.arss.qbit_side_effects.with_retry", side_effect=lambda fn, **_: fn()
             ) as with_retry_mock,
-            patch.object(arr, "_get_primary_qbit_client", return_value=legacy_client),
+            patch.object(
+                arr, "_get_primary_qbit_client_with_instance", return_value=("vpn", legacy_client)
+            ),
         ):
             arr._process_resume()
 
         with_retry_mock.assert_called()
         legacy_client.torrents_resume.assert_called_once_with(torrent_hashes=["hash1"])
         self.assertEqual(arr.resume, set())
+        arr.timed_ignore_cache.add.assert_called_once_with(("vpn", "hash1"))
+
+    def test_legacy_resume_failure_does_not_start_grace_period(self) -> None:
+        arr = _bare_arr()
+        arr.resume = {"hash1"}
+        legacy_client = MagicMock()
+        legacy_client.torrents_resume.side_effect = qbittorrentapi.exceptions.APIConnectionError(
+            "timeout"
+        )
+
+        with (
+            patch(
+                "qBitrr.arss.qbit_side_effects.get_auto_pause_resume_effective", return_value=True
+            ),
+            patch("qBitrr.arss.qbit_side_effects.with_retry", side_effect=lambda fn, **_: fn()),
+            patch.object(
+                arr, "_get_primary_qbit_client_with_instance", return_value=("vpn", legacy_client)
+            ),
+        ):
+            arr._process_resume()
+
+        arr.timed_ignore_cache.add.assert_not_called()
 
 
 class TestPlaceHolderRecheckRegression(unittest.TestCase):
@@ -906,6 +950,7 @@ class TestPlaceHolderRecheckRegression(unittest.TestCase):
         get_client.assert_called_once_with("vpn")
         client.torrents_recheck.assert_called_once_with(torrent_hashes=["hash1"])
         self.assertEqual(arr.recheck_by_instance, {})
+        arr.timed_ignore_cache.add.assert_called_once_with(("vpn", "hash1"))
 
 
 class TestPlaceHolderArrPauseRetention(unittest.TestCase):

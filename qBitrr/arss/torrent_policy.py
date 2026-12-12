@@ -89,7 +89,9 @@ class TorrentPolicyManager(ArrBase):
         self.queue_active_count = 0
         self.category_torrent_count = 0
         self.free_space_tagged_count = 0
-        self._torrent_important_trackers_cache: dict[str, tuple[set[str], set[str]]] = {}
+        self._torrent_important_trackers_cache: dict[
+            tuple[str, str], tuple[set[str], set[str]]
+        ] = {}
         self._dedicated_qbit_clients: dict[str, qbittorrentapi.Client] = {}
 
         # Tracker sort state
