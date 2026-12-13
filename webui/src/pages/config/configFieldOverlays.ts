@@ -338,7 +338,7 @@ export const QBIT_FIELD_OVERLAYS: Record<string, FieldOverlay> = {
     },
   },
   "CategorySeeding.StalledDelay": {
-    placeholder: "-1 (disabled), 0 (infinite), or minutes before removing stalled downloads",
+    placeholder: "-1 (infinite), 0 (no grace), or minutes before stalled cleanup",
     validate: (value) => {
       const total = parseDurationToMinutes(value, -2);
       if (total === -1) return undefined;

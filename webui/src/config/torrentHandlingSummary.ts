@@ -285,31 +285,13 @@ export function getQbitTorrentHandlingSummary(state: ConfigDocument | null): str
 
   // 2. If the download stalls
   if (!Number.isFinite(stalledDelayMin) || stalledDelayMin < 0) {
-    blocks.push("Stalled downloads are not removed.");
-  } else if (stalledDelayMin === 0) {
-    let s = "Stalled downloads are not removed (infinite delay)";
-    if (managedPreview) {
-      s += matchSubcategories
-        ? ` for torrents under managed category prefixes (${managedPreview})`
-        : ` in ${managedPreview}`;
-    }
-    s += ".";
-    if (Number.isFinite(ignoreYounger) && ignoreYounger >= 0) {
-      s += ` New torrents are ignored for the first ${formatSeconds(ignoreYounger)}.`;
-    }
-    blocks.push(s);
+    blocks.push("Stalled grace is infinite for qBittorrent-managed categories.");
   } else {
-    let s = `If the download stops progressing for ${formatMinutes(stalledDelayMin)}`;
-    if (managedPreview) {
-      s += matchSubcategories
-        ? ` for torrents under managed category prefixes (${managedPreview})`
-        : ` in ${managedPreview}`;
-    }
-    s += ", qBitrr removes it.";
-    if (Number.isFinite(ignoreYounger) && ignoreYounger >= 0) {
-      s += ` New torrents are ignored for the first ${formatSeconds(ignoreYounger)} (not treated as stalled).`;
-    }
-    blocks.push(s);
+    blocks.push(
+      stalledDelayMin === 0
+        ? "Stalled downloads are eligible for cleanup as soon as the minimum age and removal protections are met."
+        : `Stalled downloads are eligible for cleanup after ${formatMinutes(stalledDelayMin)} of grace once the minimum age and removal protections are met.`
+    );
   }
 
   // 3. When seeding

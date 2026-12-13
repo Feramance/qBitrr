@@ -194,7 +194,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
   "CategorySeeding.TrackerUpdateBuffer":
     "Extra seconds buffer for tracker stats lag in managed categories.",
   "CategorySeeding.StalledDelay":
-    "Minutes to allow stalled downloads before removal for qBit-managed categories (-1 = disabled, 0 = infinite).",
+    "Minutes of stalled grace for qBittorrent-managed categories. -1 is infinite. At 0, cleanup can proceed once the minimum age and removal protections are met.",
   "CategorySeeding.IgnoreTorrentsYoungerThan":
     "Ignore torrents younger than this many seconds for stalled removal; last_activity must also be older than this.",
   HitAndRunMode:
