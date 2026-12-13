@@ -375,15 +375,13 @@ class PullRequestTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(self.classify(value, files, labels, links), expected)
 
-    def test_failed_pr_classification_clears_ready_and_finishes_check(self) -> None:
+    def test_failed_pr_classification_clears_ready_and_propagates_error(self) -> None:
         class FailingAPI:
             repository = "o/r"
 
             def request(self, method: str, path: str, payload=None):
                 if (method, path) == ("GET", "/pulls/10"):
                     return pull("change")
-                if (method, path) == ("POST", "/check-runs"):
-                    return {"id": 123}
                 raise AssertionError((method, path, payload))
 
             def pages(self, path: str) -> list:
@@ -391,20 +389,19 @@ class PullRequestTests(unittest.TestCase):
 
         with (
             patch.object(classifier, "update_classification_labels") as update_labels,
-            patch.object(classifier, "finish_check") as finish,
+            self.assertRaisesRegex(RuntimeError, r"failed to load /pulls/10/files"),
         ):
-            with self.assertRaises(RuntimeError):
-                classifier.classify_live_pr(FailingAPI(), 10, POLICY)
+            classifier.classify_live_pr(FailingAPI(), 10, POLICY)
         update_labels.assert_called_once()
         self.assertEqual(update_labels.call_args.args[3:], ("ambiguous", False))
-        finish.assert_called_once()
-        self.assertEqual(finish.call_args.args[2], "failure")
 
 
 class WorkflowSecurityTests(unittest.TestCase):
     def test_pr_classifier_uses_only_immutable_base_sha(self) -> None:
         workflow = (Path(__file__).parents[2] / "workflows" / "classify-prs.yml").read_text()
         self.assertIn("pull_request_target:", workflow)
+        self.assertIn("name: automation/classification", workflow)
+        self.assertNotIn("checks: write", workflow)
         self.assertIn("github.event.pull_request.base.sha || github.sha", workflow)
         self.assertNotIn("github.event.pull_request.head.sha", workflow)
         self.assertNotIn("github.event.pull_request.head.ref", workflow)

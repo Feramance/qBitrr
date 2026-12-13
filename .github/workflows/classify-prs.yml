@@ -14,7 +14,6 @@ permissions:
   contents: read
   pull-requests: write
   issues: write
-  checks: write
 
 concurrency:
   group: classify-${{ github.repository }}-pr-${{ github.event.pull_request.number || inputs.pr_number }}
@@ -22,6 +21,7 @@ concurrency:
 
 jobs:
   classify:
+    name: automation/classification
     runs-on: ubuntu-latest
     steps:
     - name: Check out trusted base branch
