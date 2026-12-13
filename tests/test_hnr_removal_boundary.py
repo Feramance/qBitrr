@@ -738,6 +738,34 @@ class HnrRemovalTests(unittest.TestCase):
         self.assertFalse(delete_hashes_per_instance(self.worker, {"one": {"superman"}}))
         self.client.torrents_delete.assert_not_called()
 
+    @patch("qBitrr.arss.qbit_side_effects.content_removal_allowed", return_value=True)
+    def test_availability_stall_is_rechecked_after_content_verification(
+        self, content_allowed: MagicMock
+    ) -> None:
+        """A fresh download or completion can cancel an availability-based removal."""
+        self.worker._removal_reasons = {("one", "superman"): "Unavailable"}
+        self.torrent.availability = 0.9
+        self.torrent.dlspeed = 0
+        self.worker._deletion_rules_allow = MagicMock(return_value=True)
+        snapshots = (
+            {"dlspeed": 1},
+            {"availability": 1},
+            {"progress": 1},
+        )
+        for changes in snapshots:
+            with self.subTest(changes=changes):
+                fresh = SimpleNamespace(**(vars(self.torrent) | changes))
+                self.client.torrents_info.side_effect = [[self.torrent], [fresh]]
+                self.assertFalse(delete_hashes_per_instance(self.worker, {"one": {"superman"}}))
+                self.client.torrents_delete.assert_not_called()
+
+        self.assertEqual(content_allowed.call_count, len(snapshots))
+        self.client.torrents_info.side_effect = None
+        self.assertEqual(
+            delete_hashes_per_instance(self.worker, {"one": {"superman"}}), {("one", "superman")}
+        )
+        self.client.torrents_delete.assert_called_once()
+
     def test_actual_client_never_remove_cannot_use_another_clients_permission(self):
         """Verify actual client never remove cannot use another clients permission."""
         self.torrent.ratio = 2

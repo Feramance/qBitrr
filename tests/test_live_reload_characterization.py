@@ -100,6 +100,8 @@ def _live_config_get(key: str, fallback=None):
         "Radarr.Main.Torrent.DoNotRemoveSlow": True,
         "Radarr.Main.Torrent.ReSearchStalled": True,
         "Radarr.Main.Torrent.StalledDelay": 20,
+        "Radarr.Main.Torrent.StallCheckAvailability": False,
+        "Radarr.Main.Torrent.StallMinimumDownloadSpeed": 1024,
         "Radarr.Main.Torrent.SeedingMode.RemoveDeadTrackers": True,
         "Radarr.Main.Torrent.SeedingMode.DownloadRateLimitPerTorrent": 100,
         "Radarr.Main.Torrent.SeedingMode.UploadRateLimitPerTorrent": 50,
@@ -248,6 +250,8 @@ class TestArrApplyConfigRefresh(unittest.TestCase):
         self.assertEqual(arr.maximum_deletable_percentage, 0.8)
         self.assertTrue(arr.do_not_remove_slow)
         self.assertTrue(arr.re_search_stalled)
+        self.assertFalse(arr.stall_check_availability)
+        self.assertEqual(arr.stall_minimum_download_speed, 1024)
         self.assertTrue(arr.remove_dead_trackers)
         self.assertEqual(arr.seeding_mode_global_download_limit, 100)
         self.assertEqual(arr.seeding_mode_global_upload_limit, 50)

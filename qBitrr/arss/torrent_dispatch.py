@@ -25,6 +25,9 @@ from qBitrr.arss.arr_shared import (
 
 
 class TorrentDispatch:
+    stall_check_availability: bool = True
+    stall_minimum_download_speed: float | None = 0
+
     def _process_single_torrent_trackers(
         self,
         torrent: qbittorrentapi.TorrentDictionary,
@@ -133,6 +136,23 @@ class TorrentDispatch:
         if tags_to_remove:
             self.remove_tags(torrent, tags_to_remove, instance_name)
 
+    def _availability_indicates_stall(self, torrent: qbittorrentapi.TorrentDictionary) -> bool:
+        """Check whether availability and the measured download rate indicate a stall."""
+        availability = getattr(torrent, "availability", None)
+        if self.stall_minimum_download_speed is None:
+            # qBit-only categories retain their existing availability policy.
+            return availability is not None and availability < 1
+        speed = getattr(torrent, "dlspeed", None)
+        return (
+            self.stall_check_availability
+            and isinstance(availability, (int, float))
+            and not isinstance(availability, bool)
+            and 0 <= availability < 1
+            and isinstance(speed, (int, float))
+            and not isinstance(speed, bool)
+            and 0 <= speed <= self.stall_minimum_download_speed
+        )
+
     def _stalled_check(
         self,
         torrent: qbittorrentapi.TorrentDictionary,
@@ -190,9 +210,9 @@ class TorrentDispatch:
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
             )
             or (
-                torrent.availability < 1
+                torrent.state_enum == TorrentStates.DOWNLOADING
                 and torrent.hash in self.cleaned_torrents
-                and torrent.state_enum in (TorrentStates.DOWNLOADING)
+                and self._availability_indicates_stall(torrent)
                 and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
             )
@@ -204,7 +224,7 @@ class TorrentDispatch:
                 self.add_tags(torrent, ["qBitrr-allowed_stalled"], instance_name)
                 if self.re_search_stalled:
                     self.logger.trace(
-                        "Stalled, adding tag, blocklosting and re-searching: %s", torrent.name
+                        "Stalled, adding tag, blocklisting and re-searching: %s", torrent.name
                     )
                     skip_blacklist = set()
                     payload = self.process_entries([torrent.hash])
@@ -466,15 +486,11 @@ class TorrentDispatch:
             self._process_single_torrent_delete_slow(torrent, instance_name)
         # Process uncompleted torrents
         elif torrent.state_enum.is_downloading:
-            # If a torrent availability hasn't reached 100% or more within the configurable
-            # "IgnoreTorrentsYoungerThan" variable, mark it for deletion.
             if (
-                (
-                    time_now > torrent.added_on + self.ignore_torrents_younger_than
-                    and torrent.availability < 1
-                )
+                time_now > torrent.added_on + self.ignore_torrents_younger_than
                 and torrent.hash in self.cleaned_torrents
                 and self.is_downloading_state(torrent)
+                and self._availability_indicates_stall(torrent)
                 and not self.in_tags(torrent, "qBitrr-ignored", instance_name)
                 and not self.in_tags(torrent, "qBitrr-free_space_paused", instance_name)
                 and not stalled_ignore

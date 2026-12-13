@@ -1312,7 +1312,7 @@ These take effect on the next loop without killing Arr or qBit workers:
 |------------|----------|
 | `Settings.*` | `ConsoleLevel`, `LoopSleepTimer`, `SearchLoopDelay`, `NoInternetSleepTimer`, `CompletedDownloadFolder`, `AutoPauseResume`, `PingURLS`, `IgnoreTorrentsYoungerThan`, `FFprobeAutoUpdate`, `AutoUpdateEnabled`, `AutoUpdateCron`, `AutoUpdateChannel`, `FreeSpace`, `FreeSpaceFolder` |
 | Arr timers / ETA | `*.RssSyncTimer`, `*.RefreshDownloadsTimer`, `*.Torrent.IgnoreTorrentsYoungerThan`, `*.Torrent.MaximumETA`, `*.Torrent.StalledDelay` |
-| Arr `Torrent.*` (LIVE) | `AutoDelete`, `CaseSensitiveMatches`, exclusion/allowlist regexes, `DoNotRemoveSlow`, `ReSearchStalled`, `MaximumDeletablePercentage`, `SeedingMode.*`, `Trackers` (merged with `qBit.Trackers`) |
+| Arr `Torrent.*` (LIVE) | `AutoDelete`, `CaseSensitiveMatches`, exclusion/allowlist regexes, `DoNotRemoveSlow`, `StallCheckAvailability`, `StallMinimumDownloadSpeed`, `ReSearchStalled`, `MaximumDeletablePercentage`, `SeedingMode.*`, `Trackers` (merged with `qBit.Trackers`) |
 | Arr `EntrySearch.*` (LIVE) | `SearchMissing`, `DoUpgradeSearch`, `QualityUnmetSearch`, `CustomFormatUnmetSearch`, `ForceMinimumCustomFormat`, `AlsoSearchSpecials`, `Unmonitored`, `SearchByYear`, `SearchInReverse`, `SearchLimit`, `SearchBySeries`, `SearchAgainOnSearchCompletion`, `PrioritizeTodaysReleases`, `SearchRequestsEvery`, Ombi/Overseerr enable+URI+key+`ApprovedOnly`+`Is4K`+request-provider `SkipTLSVerify` |
 | Arr other LIVE | `ReSearch`, `ArrErrorCodesToBlocklist` |
 

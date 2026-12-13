@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 
 class PlaceHolderArr(ArrBase):
+    stall_minimum_download_speed = None
+
     def __init__(self, name: str, manager: ArrManager):
         self.type = "placeholder"
         # Subcategory paths: titlecase each segment for logs/UI; use spaced slashes

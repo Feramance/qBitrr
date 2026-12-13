@@ -168,6 +168,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
             category="movies",
             progress=0.10,
             availability=0.5,
+            dlspeed=0,
             amount_left=1000000,
             eta=86400,
         )
@@ -198,6 +199,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
             category="movies",
             progress=0.90,
             availability=0.5,
+            dlspeed=0,
             amount_left=1000000,
             eta=120,
             completion_on=0,
@@ -209,6 +211,76 @@ class TestStalledDelayDisabled(unittest.TestCase):
         self.arr._process_single_torrent(torrent, "default")
 
         self.arr._process_single_torrent_delete_slow.assert_called_once_with(torrent, "default")
+
+    def test_availability_policy_gates_early_failure_and_cleanup(self) -> None:
+        """Apply the same speed threshold during grace and after cleanup becomes eligible."""
+        self.arr.stall_minimum_download_speed = 100
+        self.arr.re_search_stalled = True
+        self.arr.in_tags = MagicMock(return_value=False)
+        self.arr.process_entries = MagicMock(return_value=[(42, "HASH123")])
+        self.arr._process_failed_individual = MagicMock()
+        self.arr.cleaned_torrents = {"HASH123"}
+        now = time.time()
+        torrent = SimpleNamespace(
+            name="Movie",
+            hash="HASH123",
+            added_on=now - 300,
+            last_activity=now - 300,
+            state_enum=TorrentStates.DOWNLOADING,
+            category="movies",
+            progress=0.9,
+            availability=0.95,
+            amount_left=1000,
+            completion_on=0,
+            eta=3600,
+        )
+        for enabled, speed, qualifies in (
+            (True, 101, False),
+            (True, 100, True),
+            (True, 99, True),
+            (False, 0, False),
+            (True, None, False),
+            (True, -1, False),
+            (True, float("nan"), False),
+        ):
+            for delay, last_activity in ((15, now - 300), (15, now - 1200), (0, now - 300)):
+                with self.subTest(
+                    enabled=enabled, speed=speed, delay=delay, age=now - last_activity
+                ):
+                    self.arr.stall_check_availability = enabled
+                    self.arr.stalled_delay = delay
+                    self.arr.allowed_stalled = delay != 0
+                    torrent.last_activity = last_activity
+                    if speed is None:
+                        vars(torrent).pop("dlspeed", None)
+                    else:
+                        torrent.dlspeed = speed
+                    self.arr.add_tags.reset_mock()
+                    self.arr._process_failed_individual.reset_mock()
+                    self.arr._process_single_torrent_stalled_torrent.reset_mock()
+
+                    self.arr._process_single_torrent(torrent, "seedbox")
+
+                    in_grace = delay == 15 and last_activity == now - 300
+                    if qualifies and in_grace:
+                        self.arr.add_tags.assert_called_once_with(
+                            torrent, ["qBitrr-allowed_stalled"], "seedbox"
+                        )
+                        self.arr._process_failed_individual.assert_called_once_with(
+                            hash_="HASH123",
+                            entry=42,
+                            skip_blacklist=set(),
+                            remove_from_client=False,
+                        )
+                    else:
+                        self.arr.add_tags.assert_not_called()
+                        self.arr._process_failed_individual.assert_not_called()
+                    if qualifies and not in_grace:
+                        self.arr._process_single_torrent_stalled_torrent.assert_called_once_with(
+                            torrent, "Unavailable", "seedbox"
+                        )
+                    else:
+                        self.arr._process_single_torrent_stalled_torrent.assert_not_called()
 
     def test_stalled_check_expires_when_allowed_stalled_is_true(self) -> None:
         """When allowed_stalled is True, _stalled_check returns False after stalled_delay expires."""

@@ -20,6 +20,19 @@ def _config_from_toml(text: str) -> MyConfig:
 
 
 class TestValidateConfigUpdate(unittest.TestCase):
+    def test_arr_stall_settings_validate_before_save(self) -> None:
+        """Accept the toggle and a finite, nonnegative download speed threshold."""
+        cfg = _config_from_toml("[Sonarr-TV.Torrent]\nStalledDelay = 15\n")
+        toggle = "Sonarr-TV.Torrent.StallCheckAvailability"
+        speed = "Sonarr-TV.Torrent.StallMinimumDownloadSpeed"
+        self.assertEqual(validate_config_update(cfg, {toggle: False, speed: 1024}), [])
+        for value in (-1, float("inf"), float("nan"), "unknown", True):
+            with self.subTest(value=value):
+                errors = validate_config_update(cfg, {speed: value})
+                self.assertEqual([error["path"] for error in errors], [speed])
+        errors = validate_config_update(cfg, {toggle: "false"})
+        self.assertEqual([error["path"] for error in errors], [toggle])
+
     def test_rejects_animarr_keys(self) -> None:
         cfg = _config_from_toml("""
             [Sonarr]

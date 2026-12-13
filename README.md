@@ -73,7 +73,7 @@ Use `:stable` for production (feature/fix releases). `:latest` also includes wee
 ## ✨ Key Features
 
 - **🚀 Multi-qBittorrent Support** – Manage torrents across multiple qBittorrent instances for load balancing, redundancy, and VPN isolation
-- **🚑 Torrent Health Monitoring** – Detect stalled/failed downloads, auto-blacklist, trigger re-searches
+- **🚑 Torrent Health Monitoring** – Detect stalls using qBittorrent state and optional availability and speed checks, blocklist failed releases, and trigger re-searches
 - **🔍 Automated Search** – Missing media, quality upgrades, custom format scoring
 - **🎯 Request Integration** – Pull requests from Overseerr/Ombi, prioritize user-requested media
 - **📊 Quality Management** – RSS sync, queue refresh, profile switching, custom format enforcement

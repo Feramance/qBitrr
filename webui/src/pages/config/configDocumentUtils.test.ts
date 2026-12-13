@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { getArrTorrentHandlingSummary } from "../../config/torrentHandlingSummary";
 import {
+  buildSectionChanges,
   buildSectionDeleteChanges,
   createDefaultTrackerEntry,
   ensureArrDefaults,
@@ -9,6 +11,7 @@ import {
   resolveSectionDiskKey,
   validationErrorsFromApi,
 } from "./configDocumentUtils";
+import { getArrFieldSets } from "./configFields";
 import type { ValidationError } from "./configTypes";
 
 describe("createDefaultTrackerEntry", () => {
@@ -122,6 +125,32 @@ describe("buildSectionDeleteChanges", () => {
 });
 
 describe("ensureArrDefaults", () => {
+  it("displays stall defaults for older configs and saves explicit overrides", () => {
+    const section = "Sonarr-TV";
+    const oldConfig = { [section]: { Torrent: { ReSearchStalled: true } } };
+    const { torrentFields } = getArrFieldSets(section);
+    const toggle = torrentFields.find((field) => field.path?.[1] === "StallCheckAvailability");
+    const speed = torrentFields.find((field) => field.path?.[1] === "StallMinimumDownloadSpeed");
+    expect(toggle?.format?.(undefined)).toBe(true);
+    expect(speed?.format?.(undefined)).toBe("0");
+    expect(ensureArrDefaults("Sonarr").Torrent).toMatchObject({
+      StallCheckAvailability: true,
+      StallMinimumDownloadSpeed: 0,
+    });
+    expect(getArrTorrentHandlingSummary(oldConfig[section])).toContain("at 0 B/s or less");
+
+    const edited = {
+      Torrent: { ReSearchStalled: true, StallCheckAvailability: false, StallMinimumDownloadSpeed: 1024 },
+    };
+    expect(buildSectionChanges({ [section]: edited }, oldConfig, section, new Map())).toEqual({
+      "Sonarr-TV.Torrent.StallCheckAvailability": false,
+      "Sonarr-TV.Torrent.StallMinimumDownloadSpeed": 1024,
+    });
+    const summary = getArrTorrentHandlingSummary(edited);
+    expect(summary).toContain("Availability is ignored");
+    expect(summary).toContain("may need manual import");
+  });
+
   it("omits SearchByYear and Ombi/Overseerr for Lidarr", () => {
     const doc = ensureArrDefaults("Lidarr");
     const entry = doc.EntrySearch as Record<string, unknown>;

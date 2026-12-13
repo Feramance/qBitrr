@@ -102,7 +102,8 @@ export function getArrTorrentHandlingSummary(state: ConfigDocument | null): stri
   const maxEta = parseDurationToSeconds(torrent.MaximumETA, -1);
   const maxDeletable = Number(torrent.MaximumDeletablePercentage) * 100;
   const doNotRemoveSlow = Boolean(torrent.DoNotRemoveSlow);
-  const stalledDelayMin = parseDurationToMinutes(torrent.StalledDelay, -1);
+  const stalledDelayMin = parseDurationToMinutes(torrent.StalledDelay, 15);
+  const stallMinimumDownloadSpeed = Number(torrent.StallMinimumDownloadSpeed ?? 0);
   const reSearchStalled = Boolean(torrent.ReSearchStalled);
   const sortTorrents =
     Array.isArray(torrent.Trackers) &&
@@ -143,14 +144,23 @@ export function getArrTorrentHandlingSummary(state: ConfigDocument | null): stri
   );
 
   // 2. If the download stalls
+  blocks.push(
+    torrent.StallCheckAvailability === false
+      ? "Availability is ignored when checking for stalls."
+      : `Availability below 1 counts toward a stall at ${stallMinimumDownloadSpeed} B/s or less.`
+  );
   if (!Number.isFinite(stalledDelayMin) || stalledDelayMin < 0) {
-    blocks.push("Stalled downloads are not removed.");
+    blocks.push("Stalled grace is infinite.");
   } else if (stalledDelayMin === 0) {
-    blocks.push("Stalled downloads are not removed (infinite delay).");
+    blocks.push("Stalled downloads are eligible for cleanup immediately after the minimum age.");
   } else {
     blocks.push(
-      `If the download stops progressing for ${formatMinutes(stalledDelayMin)}, qBitrr treats it as stalled and will remove it after that delay. ` +
-        `Before removing, qBitrr ${reSearchStalled ? "searches again for a replacement." : "does not search for a replacement."}`
+      `Stalled downloads are eligible for cleanup after ${formatMinutes(stalledDelayMin)} of grace.`
+    );
+  }
+  if (reSearchStalled && stalledDelayMin !== 0) {
+    blocks.push(
+      "During stalled grace, qBitrr blocklists the release in Arr and searches again if ReSearch is enabled. The original stays in qBittorrent and may need manual import if it completes."
     );
   }
 

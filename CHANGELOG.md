@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+- Keep transfers above the configured speed threshold out of availability-based stalled handling and allow availability checks to be disabled per Arr instance (#675).
+
 ## v5.14.10-1 (07/12/2026)
 
 ### 🐛 Bug Fixes

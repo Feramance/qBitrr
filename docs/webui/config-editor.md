@@ -404,7 +404,9 @@ Configure how qBitrr evaluates and manages torrents.
 - **Maximum Deletable Percentage**: Upper bound completion % for deletion (0.99 = 99%)
 - **Do Not Remove Slow**: Ignore slow torrents when pruning
 - **Stalled Delay (min)**: Minutes to allow stalled torrents before action (-1 = infinite, 0 = immediate cleanup)
-- **Re-search Stalled**: Re-run searches for stalled torrents
+- **Check Availability for Stalls**: Include low availability in stall detection (default: enabled)
+- **Stall Download Speed Threshold (B/s)**: Maximum reported speed for the availability check to qualify (default: 0 B/s)
+- **Re-search Stalled**: Blocklist during stalled grace and search again if `ReSearch` is enabled. The original torrent stays in qBittorrent and may need manual import if it completes.
 
 **Tracker Management**:
 
@@ -424,6 +426,8 @@ MaximumETA = 604800
 MaximumDeletablePercentage = 0.99
 DoNotRemoveSlow = true
 StalledDelay = 15
+StallCheckAvailability = true
+StallMinimumDownloadSpeed = 0
 ReSearchStalled = false
 RemoveDeadTrackers = false
 RemoveTrackerWithMessage = ["skipping tracker announce (unreachable)", "No such host is known"]
@@ -431,7 +435,7 @@ RemoveTrackerWithMessage = ["skipping tracker announce (unreachable)", "No such 
 
 **Validation**:
 
-- All numeric fields must be non-negative
+- Stall download speed must be finite and nonnegative. Stalled delay accepts `-1` for infinite grace.
 - `MaximumDeletablePercentage` must be a decimal between 0 and 1 (e.g. 0.99 = 99%)
 
 ---
