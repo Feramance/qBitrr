@@ -338,7 +338,7 @@ export const QBIT_FIELD_OVERLAYS: Record<string, FieldOverlay> = {
     },
   },
   "CategorySeeding.StalledDelay": {
-    placeholder: "-1 (disabled), 0 (infinite), or minutes before removing stalled downloads",
+    placeholder: "-1 (infinite), 0 (no grace), or minutes before stalled cleanup",
     validate: (value) => {
       const total = parseDurationToMinutes(value, -2);
       if (total === -1) return undefined;
@@ -554,15 +554,23 @@ export const ARR_FIELD_OVERLAYS: Record<string, FieldOverlay> = {
     },
   },
   "Torrent.StalledDelay": {
-    placeholder: "-1 (disabled), 0 (infinite), or minutes before removing stalled downloads",
+    placeholder: "-1 (infinite), 0 (immediate), or minutes before stalled cleanup",
     validate: (value) => {
       const total = parseDurationToMinutes(value, -2);
       if (total === -1) return undefined;
       if (!Number.isFinite(total) || total < -1) {
-        return "Stalled Delay must be -1 (disabled), 0 (infinite), or a positive duration.";
+        return "Stalled Delay must be -1 (infinite), 0 (immediate), or a positive duration.";
       }
       return undefined;
     },
+  },
+  "Torrent.StallCheckAvailability": {
+    format: (value) => value !== false,
+  },
+  "Torrent.StallMinimumDownloadSpeed": {
+    format: (value) => String(value ?? 0),
+    validate: (value) =>
+      Number(value) < 0 ? "Stall download speed must be at least 0 B/s." : undefined,
   },
   "Torrent.ReSearchStalled": {
     label: "Re-search Stalled",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import atexit
 import contextlib
 import logging
+import math
 import pathlib
 import re
 import shutil
@@ -367,12 +368,7 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
         )
 
         self.do_not_remove_slow = CONFIG.get(f"{name}.Torrent.DoNotRemoveSlow", fallback=False)
-        self.re_search_stalled = CONFIG.get(f"{name}.Torrent.ReSearchStalled", fallback=False)
-        self.stalled_delay = CONFIG.get_duration(
-            f"{name}.Torrent.StalledDelay", fallback=15, unit="minutes"
-        )
-        # -1 disables stalled cleanup (infinite grace); 0 means immediate cleanup.
-        self.allowed_stalled = self.stalled_delay != 0
+        self._load_stall_settings(name)
 
         self.search_current_year = None
         if self.search_in_reverse:
@@ -382,6 +378,24 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
 
         self._app_data_folder = APPDATA_FOLDER
         self.search_db_file = self._app_data_folder.joinpath(f"{self._name}.db")
+
+    def _load_stall_settings(self, name: str) -> None:
+        """Load Arr stall policy on startup and live reload."""
+        self.re_search_stalled = CONFIG.get(f"{name}.Torrent.ReSearchStalled", fallback=False)
+        self.stalled_delay = CONFIG.get_duration(
+            f"{name}.Torrent.StalledDelay", fallback=15, unit="minutes"
+        )
+        # -1 disables stalled cleanup (infinite grace); 0 means immediate cleanup.
+        self.allowed_stalled = self.stalled_delay != 0
+        self.stall_check_availability = (
+            CONFIG.get(f"{name}.Torrent.StallCheckAvailability", fallback=True) is not False
+        )
+        raw_speed = CONFIG.get(f"{name}.Torrent.StallMinimumDownloadSpeed", fallback=0)
+        try:
+            speed = float(raw_speed) if not isinstance(raw_speed, bool) else 0.0
+        except (OverflowError, TypeError, ValueError):
+            speed = 0.0
+        self.stall_minimum_download_speed = speed if 0 <= speed < math.inf else 0.0
 
     def _init_request_providers(self, name: str):
         """Load Ombi/Overseerr request-search settings."""
@@ -1313,12 +1327,7 @@ class ArrBase(TorrentBatch, TorrentInspect, TorrentDispatch, TorrentLimits):
             f"{name}.Torrent.MaximumDeletablePercentage", fallback=0.95
         )
         self.do_not_remove_slow = CONFIG.get(f"{name}.Torrent.DoNotRemoveSlow", fallback=False)
-        self.re_search_stalled = CONFIG.get(f"{name}.Torrent.ReSearchStalled", fallback=False)
-        self.stalled_delay = CONFIG.get_duration(
-            f"{name}.Torrent.StalledDelay", fallback=15, unit="minutes"
-        )
-        # -1 disables stalled cleanup (infinite grace); 0 means immediate cleanup.
-        self.allowed_stalled = self.stalled_delay != 0
+        self._load_stall_settings(name)
         self._init_exclusion_regexes()
 
         # --- Seeding-mode globals + tracker merge/index ---

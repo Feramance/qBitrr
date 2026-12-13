@@ -358,9 +358,15 @@ DoNotRemoveSlow = true
 # Stalled cleanup grace period (minutes, -1 = infinite, 0 = immediate cleanup)
 StalledDelay = 15
 
-# Re-search before removing stalled torrents
+# Consider low availability when the reported download speed is at or below the threshold
+StallCheckAvailability = true
+StallMinimumDownloadSpeed = 0  # Bytes per second
+
+# Blocklist during stalled grace. Request a replacement search when ReSearch is enabled.
 ReSearchStalled = false
 ```
+
+At `0 B/s`, any positive download speed keeps a transfer out of availability-based stall handling. Set `StallCheckAvailability = false` to ignore availability when checking for stalls. If early blocklisting is enabled and the original torrent later completes, you may need to import it manually in Arr. [Availability settings](../torrents.md#stallcheckavailability-and-stallminimumdownloadspeed) · [Early re-search](../torrents.md#researchstalled)
 
 !!! info "Music File Extensions"
     Lidarr uses different file extensions than Radarr/Sonarr:

@@ -272,19 +272,19 @@ The #1 reason qBitrr doesn't process torrents is **mismatched categories**.
    ```
    - `-1` = Infinite grace (never remove through stalled handling)
    - `0` = Immediate cleanup (no grace period)
-   - `0` = Immediate removal
    - `>0` = Wait N minutes before removal
 
 2. **Verify torrent is actually stalled:**
    - In qBittorrent, check torrent status
-   - "Stalled" means no peers and no progress
+   - Low availability counts toward a stall only if `StallCheckAvailability` is enabled and the reported download speed is at or below `StallMinimumDownloadSpeed`
    - "Downloading metadata" (`metaDL`) is handled by the same `StalledDelay` setting
 
-3. **Enable re-search for stalled:**
+3. **Check early re-search behavior:**
    ```toml
    [Radarr-Movies.Torrent]
-   ReSearchStalled = true  # Search before removing
+   ReSearchStalled = true  # Blocklist during grace and search if ReSearch is enabled
    ```
+   If a blocklisted torrent later completes, Arr may skip it. Import it manually if needed.
 
 4. **Check logs for stall detection:**
    ```bash

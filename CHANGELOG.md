@@ -77,6 +77,7 @@
 ## Unreleased
 
 ### Bug Fixes
+- Keep transfers above the configured speed threshold out of availability-based stalled handling and allow availability checks to be disabled per Arr instance (#675).
 - Recognize qBittorrent 5.x `stoppedUP` as complete and inspect each paused torrent on its owning client before resuming it. Keep finished paused torrents eligible to resume while verified hit-and-run obligations remain unmet (#673).
 - Use each qBittorrent client's tracker limits for resume, keep torrents paused when their removal policy cannot be verified, and recheck eligibility before retrying a failed resume.
 - Skip automatic file inspection, import, and resume for finished torrents tagged `qBitrr-ignored`.

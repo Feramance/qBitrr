@@ -489,6 +489,18 @@ def delete_hashes_per_instance(
                 # A content scan can be lengthy; refresh the candidate again before mutation.
                 current = resolve_removal_torrent(worker, hash_, instance)
                 if (
+                    current is not None
+                    and reason == "Unavailable"
+                    and getattr(worker, "stall_minimum_download_speed", None) is not None
+                ):
+                    fresh = current[2]
+                    if not (
+                        fresh.progress < 1
+                        and worker.is_downloading_state(fresh)
+                        and worker._availability_indicates_stall(fresh)
+                    ):
+                        return False
+                if (
                     current is None
                     or removal_candidate(current[2]) != snapshot
                     or (metadata_only and not is_metadata_only_torrent(client, current[2]))

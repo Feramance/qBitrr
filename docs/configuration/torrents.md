@@ -355,12 +355,7 @@ Maximum time a torrent can remain stalled before removal.
 StalledDelay = 30  # 30 minutes
 ```
 
-**Stalled conditions:**
-
-- No download/upload progress
-- No seeds available
-- Tracker offline
-- Stuck fetching metadata (`metaDL` / `forcedMetaDL`)
+qBitrr handles qBittorrent's stalled download and metadata download states (`metaDL` / `forcedMetaDL`). Availability and download speed can also qualify a torrent in `downloading` after file inspection.
 
 For metadata downloads, qBitrr measures stall time from when the torrent was **added** (`added_on`), not `last_activity`. Tracker and DHT metadata retries can keep updating `last_activity` even when metadata never completes.
 
@@ -388,30 +383,30 @@ StalledDelay = 0
 
 ---
 
+### StallCheckAvailability and StallMinimumDownloadSpeed
+
+Set these options per Arr instance in its `.Torrent` section. `StallCheckAvailability` is a boolean and defaults to `true`. `StallMinimumDownloadSpeed` is a finite, nonnegative number in bytes per second and defaults to `0`.
+
+With availability checking enabled, a torrent can qualify as stalled when availability is below `1` and its reported download speed is at or below the threshold. At `0`, any positive speed keeps the download out of this check. qBitrr needs a valid speed reading to classify a torrent based on availability. Set `StallCheckAvailability = false` to ignore availability. qBittorrent's stalled download and metadata states still qualify independently.
+
+```toml
+[Sonarr-TV.Torrent]
+StallCheckAvailability = true
+StallMinimumDownloadSpeed = 0
+```
+
 ### ReSearchStalled
 
 **Type:** Boolean
 **Default:** `false`
 
-Trigger a new search **before** removing a stalled torrent.
+When enabled, qBitrr can mark the Arr queue entry failed and blocklist the release as soon as the torrent qualifies as stalled during grace. It requests a replacement search if the Arr instance has `ReSearch` enabled. The original torrent stays in qBittorrent. If it recovers after blocklisting, Arr may skip automatic import and you may need to import it manually.
+
+With `ReSearchStalled = false`, qBitrr waits for confirmed client removal before blocklisting and requesting a replacement search. `StalledDelay = 0` also skips the early action because there is no grace period. `StalledDelay = -1` keeps grace open indefinitely, so early blocklisting can still occur if `ReSearchStalled` is enabled.
 
 ```toml
 ReSearchStalled = true
 ```
-
-**When enabled:**
-
-1. Torrent detected as stalled
-2. qBitrr triggers Arr to search for alternatives
-3. Original stalled torrent is removed
-
-**When disabled:**
-
-1. Torrent detected as stalled
-2. Torrent is removed
-3. Arr's natural retry logic handles re-search
-
-**Recommendation:** `false` to avoid aggressive re-searching; let Arr handle retries
 
 ---
 

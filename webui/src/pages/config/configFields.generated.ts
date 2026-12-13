@@ -667,6 +667,18 @@ export const GENERATED_ARR_FIELDS: FieldDefinition[] = [
     allowNegative: true,
   },
   {
+    label: "Check Availability for Stalls",
+    path: ["Torrent", "StallCheckAvailability"],
+    type: "checkbox",
+  },
+  {
+    label: "Stall Download Speed Threshold (B/s)",
+    path: ["Torrent", "StallMinimumDownloadSpeed"],
+    type: "number",
+    required: true,
+    minimum: 0,
+  },
+  {
     label: "Re-Search Stalled",
     path: ["Torrent", "ReSearchStalled"],
     type: "checkbox",

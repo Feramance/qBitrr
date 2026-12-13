@@ -297,8 +297,16 @@ MaximumETA = -1
 MaximumDeletablePercentage = 0.99
 DoNotRemoveSlow = true
 StalledDelay = 15
+
+# Consider low availability when the reported download speed is at or below the threshold
+StallCheckAvailability = true
+StallMinimumDownloadSpeed = 0  # Bytes per second
+
+# Blocklist during stalled grace. Request a replacement search when ReSearch is enabled.
 ReSearchStalled = false
 ```
+
+At `0 B/s`, any positive download speed keeps a transfer out of availability-based stall handling. Set `StallCheckAvailability = false` to ignore availability when checking for stalls. If early blocklisting is enabled and the original torrent later completes, you may need to import it manually in Arr. [Availability settings](../torrents.md#stallcheckavailability-and-stallminimumdownloadspeed) · [Early re-search](../torrents.md#researchstalled)
 
 !!! info "Book Extensions"
     The default allowlist covers Readarr's ebook and audiobook formats:

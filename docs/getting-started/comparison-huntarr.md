@@ -44,7 +44,7 @@ See [Instant Imports](../features/instant-imports.md) for details.
 
 ### Stalled detection and action
 
-qBitrr uses time-based stalled detection (`StalledDelay`, MaxETA). When a torrent is stalled beyond the threshold, you can optionally re-search **before** removal (`ReSearchStalled`). Then qBitrr removes it from qBittorrent and the Arr queue and triggers a new search if `ReSearch` is enabled, so the Arr finds an alternative release.
+qBitrr gives stalled torrents a configurable grace period (`StalledDelay`). With `ReSearchStalled` enabled, qBitrr can blocklist the release in Arr during grace while the original torrent stays in qBittorrent. Replacement searches require `ReSearch`. See [torrent configuration](../configuration/torrents.md#researchstalled) for what happens if the original torrent recovers.
 
 See [Health Monitoring](../features/health-monitoring.md) for the full workflow.
 

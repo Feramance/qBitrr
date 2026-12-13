@@ -411,6 +411,8 @@ export function ensureArrDefaults(type: string): ConfigDocument {
     MaximumDeletablePercentage: 0.99,
     DoNotRemoveSlow: true,
     StalledDelay: 15,
+    StallCheckAvailability: true,
+    StallMinimumDownloadSpeed: 0,
     ReSearchStalled: false,
     RemoveDeadTrackers: false,
     RemoveTrackerWithMessage: [

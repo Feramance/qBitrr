@@ -105,13 +105,7 @@ stateDiagram-v2
 
 ### What is a Stalled Torrent?
 
-A torrent is considered "stalled" when:
-
-- ✅ Download speed is 0 B/s
-- ✅ No peers available
-- ✅ Stuck at same completion percentage
-- ✅ Stuck fetching metadata (`metaDL` / `forcedMetaDL`)
-- ✅ Exceeds configured `StalledDelay` time
+qBitrr recognizes qBittorrent's stalled download and metadata download states (`metaDL` / `forcedMetaDL`). With `StallCheckAvailability` enabled, qBitrr also considers availability below `1` for inspected downloads whose reported speed is at or below `StallMinimumDownloadSpeed`. The default threshold is `0` bytes per second, so any positive speed keeps the download out of availability-based stalled handling.
 
 Metadata-stuck torrents use the same `StalledDelay`, `ReSearchStalled`, and `IgnoreTorrentsYoungerThan` settings as stalled downloads. Timing is based on `added_on` for metadata states because qBittorrent can keep updating `last_activity` during metadata retries.
 
@@ -127,11 +121,10 @@ When a metadata-stuck torrent has zero downloaded payload bytes, zero progress, 
 
 ```toml
 [Radarr-Movies.Torrent]
-# Maximum stalled time before action (minutes)
-StalledDelay = 15  # Wait 15 minutes before marking as stalled
-
-# Actions for stalled torrents
-ReSearchStalled = false  # false = remove only, true = search then remove
+StalledDelay = 15  # Grace before stalled cleanup, in minutes
+StallCheckAvailability = true
+StallMinimumDownloadSpeed = 0  # Bytes per second
+ReSearchStalled = false  # Wait for client removal before blocklisting
 ```
 
 ### Stalled Delay Values
@@ -208,27 +201,16 @@ ReSearchStalled = false  # false = remove only, true = search then remove
 
 ```mermaid
 graph TD
-    A[Torrent Detected as Stalled] --> B{ReSearchStalled?}
-    B -->|true| C[Trigger Search in Arr]
-    B -->|false| D[Mark as Failed]
-    C --> E[Blacklist Release]
-    D --> E
-    E --> F[Remove Torrent]
-    F --> G[Notify Arr Instance]
-    G --> H{ReSearch Enabled?}
-    H -->|true| I[Arr Searches for New Release]
-    H -->|false| J[End]
+    A[Torrent qualifies as stalled] --> B{Early blocklisting enabled during grace?}
+    B -->|Yes| C[Blocklist in Arr and search if ReSearch is enabled]
+    B -->|No| D[Evaluate stalled cleanup when eligible]
+    C --> D
+    D --> E{Still eligible and client removal confirmed?}
+    E -->|Yes| F[Handle any remaining Arr queue entry]
+    E -->|No| G[Torrent remains in qBittorrent]
 ```
 
-**Actions taken:**
-
-1. ⏰ qBitrr waits the configured `StalledDelay` grace period (`-1` is infinite; `0` is immediate cleanup)
-2. 🔍 If `ReSearchStalled = true`, triggers Arr search **before** removal
-3. ❌ Marks torrent as failed in qBittorrent
-4. 🚫 Blacklists release in Arr instance
-5. 🗑️ Removes torrent and files
-6. 📢 Notifies Arr instance of failure
-7. 🔄 Arr searches for new release (if `ReSearch = true`)
+With `ReSearchStalled` enabled, the original torrent can recover and finish after Arr has already blocklisted it. If Arr skips automatic import, import the download manually. With early blocklisting disabled, qBitrr waits for confirmed client removal before marking the Arr entry failed and requesting a search. See [torrent configuration](../configuration/torrents.md#researchstalled) for the timing of each `StalledDelay` value.
 
 ---
 

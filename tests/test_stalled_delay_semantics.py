@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from qbittorrentapi import TorrentStates
 
@@ -47,6 +47,20 @@ class TestStalledDelaySemantics(unittest.TestCase):
             )
         )
         self.arr.add_tags.assert_called_once()
+
+    def test_existing_config_defaults_to_checking_availability_at_zero_speed(self) -> None:
+        """An older config keeps availability checks and protects any active transfer."""
+        with patch("qBitrr.arss.arr_base.CONFIG") as config:
+            config.get.side_effect = lambda key, fallback=None: fallback
+            config.get_duration.return_value = 15
+            self.arr._load_stall_settings("Sonarr-TV")
+        self.assertTrue(self.arr.stall_check_availability)
+        self.assertEqual(self.arr.stall_minimum_download_speed, 0)
+        torrent = self._torrent(added_on=1, last_activity=1)
+        torrent.dlspeed = 1
+        self.assertFalse(self.arr._availability_indicates_stall(torrent))
+        torrent.dlspeed = 0
+        self.assertTrue(self.arr._availability_indicates_stall(torrent))
 
     def test_zero_is_immediate(self) -> None:
         self.arr.stalled_delay = 0

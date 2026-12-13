@@ -160,9 +160,13 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
     "Upper bound for completion percentage when deciding to delete a torrent.",
   "Torrent.DoNotRemoveSlow": "Ignore slow torrents when pruning.",
   "Torrent.StalledDelay":
-    "Minutes to allow stalled torrents before taking action (-1 disables, 0 is infinite).",
+    "Minutes of stalled grace before cleanup (-1 is infinite, 0 is immediate).",
+  "Torrent.StallCheckAvailability":
+    "Consider availability below 1 when the download speed is at or below the stall threshold.",
+  "Torrent.StallMinimumDownloadSpeed":
+    "Speed threshold in bytes per second for availability-based stalls. At 0, any positive download speed keeps a transfer out of this check.",
   "Torrent.ReSearchStalled":
-    "Re-run searches for stalled torrents before or after removal depending on configuration.",
+    "Blocklist during stalled grace and search again if ReSearch is enabled. The original stays in qBittorrent and may need manual import if it completes.",
   "Torrent.RemoveDeadTrackers": "Remove trackers flagged as dead.",
   "Torrent.RemoveTrackerWithMessage":
     "Tracker status messages that should trigger tracker removal when RemoveDeadTrackers is enabled.",
@@ -190,7 +194,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
   "CategorySeeding.TrackerUpdateBuffer":
     "Extra seconds buffer for tracker stats lag in managed categories.",
   "CategorySeeding.StalledDelay":
-    "Minutes to allow stalled downloads before removal for qBit-managed categories (-1 = disabled, 0 = infinite).",
+    "Minutes of stalled grace for qBittorrent-managed categories. -1 is infinite. At 0, cleanup can proceed once the minimum age and removal protections are met.",
   "CategorySeeding.IgnoreTorrentsYoungerThan":
     "Ignore torrents younger than this many seconds for stalled removal; last_activity must also be older than this.",
   HitAndRunMode:
