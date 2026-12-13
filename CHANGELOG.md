@@ -1,5 +1,18 @@
 # Changelog
 
+## v5.14.11-1 (13/12/2026)
+
+### 🐛 Bug Fixes
+- [[patch] Keep active downloads out of availability-based stalls (#676)](https://github.com/Feramance/qBitrr/commit/612110b3661a032757991d88504c275e4fc602ec) - @Feramance
+- [fix: recognise qBittorrent 5 stoppedUP as a finished seeding state (#674)](https://github.com/Feramance/qBitrr/commit/00b242d0134ec9edd1d305436ad81629b96ab9b5) - @Feramance
+
+### 🔧 Maintenance
+- [ci: publish classification as a PR head commit status (#677)](https://github.com/Feramance/qBitrr/commit/2521cc479b19a26dc9ef38c62528ea8eb0a329b1) - @Feramance
+- [chore(deps): bump crazy-max/ghaction-import-gpg from 7.0.0 to 7.1.0 (#672)](https://github.com/Feramance/qBitrr/commit/3c65948b7bdccbb71e2729e104d67f82c384ca5c) - @Feramance
+- [[pre-commit.ci] pre-commit autoupdate (#671)](https://github.com/Feramance/qBitrr/commit/3dc1cd1b40a3a718dfb777e20e947a4f5e996f88) - @Feramance
+
+---
+
 ## v5.14.10-1 (07/12/2026)
 
 ### 🐛 Bug Fixes
