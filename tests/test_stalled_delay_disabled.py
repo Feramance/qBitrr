@@ -155,7 +155,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
         """Infinite stalled grace must not block independent percentage cleanup."""
         self.arr.allowed_stalled = True
         self.arr.stalled_delay = -1
-        self.arr.cleaned_torrents = {"HASH_CLEANED"}
+        self.arr.cleaned_torrents = {("default", "hash_cleaned")}
 
         now = time.time()
         torrent = SimpleNamespace(
@@ -183,7 +183,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
         """Infinite stalled grace must not block independent slow-download cleanup."""
         self.arr.allowed_stalled = True
         self.arr.stalled_delay = -1
-        self.arr.cleaned_torrents = {"HASH_SLOW"}
+        self.arr.cleaned_torrents = {("default", "hash_slow")}
         self.arr.do_not_remove_slow = False
         self.arr._should_leave_alone = MagicMock(return_value=(False, 60, False, None, None))
 

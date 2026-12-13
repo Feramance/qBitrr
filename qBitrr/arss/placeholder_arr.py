@@ -63,12 +63,14 @@ class PlaceHolderArr(ArrBase):
         self.timed_skip = ExpiringSet(max_age_seconds=self.ignore_torrents_younger_than)
         self.tracker_delay = ExpiringSet(max_age_seconds=600)
         self.special_casing_file_check = ExpiringSet(max_age_seconds=10)
-        self.cleaned_torrents = set()
+        self.cleaned_torrents: set[tuple[str, str]] = set()
         self.missing_files_post_delete = set()
         self.downloads_with_bad_error_message_blocklist = set()
         self.needs_cleanup = False
         self._warned_no_seeding_limits = False
-        self._torrent_important_trackers_cache: dict[str, tuple[set[str], set[str]]] = {}
+        self._torrent_important_trackers_cache: dict[
+            tuple[str, str], tuple[set[str], set[str]]
+        ] = {}
         self._dedicated_qbit_clients: dict[str, qbittorrentapi.Client] = {}
         self.custom_format_unmet_search = False
         self.do_not_remove_slow = False
@@ -230,8 +232,8 @@ class PlaceHolderArr(ArrBase):
                         max_backoff=3,
                         exceptions=_QBIT_TORRENT_DELETE_EXCEPTIONS,
                     )
-            for k in updated_recheck:
-                self.timed_ignore_cache.add(k)
+            for hash_ in updated_recheck:
+                self.timed_ignore_cache.add((instance_name, hash_.lower()))
         self.recheck_by_instance = still_pending
 
     def process(self):
@@ -263,11 +265,13 @@ class PlaceHolderArr(ArrBase):
         if self.category in self.manager.qbit_managed_categories:
             self._apply_qbit_seeding_config()
 
-    def process_torrents(self):
-        """Classify current placeholder-category torrents and rebuild removal requests."""
+    def process_torrents(self) -> None:
+        """Classify current placeholder-category torrents and rebuild action requests."""
         try:
             try:
                 self._sync_loop_settings_from_config()
+                self.resume_by_instance.clear()
+                self.resume.clear()
                 self._reset_removal_requests(cross_arr=True)
                 torrents_with_instances = with_retry(
                     lambda: self._get_torrents_from_all_instances(),
