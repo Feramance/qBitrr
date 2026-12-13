@@ -21,6 +21,7 @@ from qBitrr.arss.qbit_side_effects import (
     delete_hashes_on_primary,
     delete_hashes_per_instance,
     is_metadata_only_torrent,
+    reconcile_removal_attempts,
 )
 from qBitrr.arss.torrent_batch import TorrentBatch
 from qBitrr.arss.torrent_dispatch import TorrentDispatch
@@ -142,6 +143,32 @@ class HnrRemovalTests(unittest.TestCase):
         return self.worker._hnr_allows_delete(
             self.torrent, "test", instance_name="one", client=self.client
         )
+
+    def test_confirmed_removal_only_evicts_the_owning_clients_checks(self) -> None:
+        """A removal or later absence confirmation clears only that copy's cached checks."""
+        self.worker.add("two")
+        self.torrent.ratio = 2
+        hash_ = self.torrent.hash
+        for uncertain in (False, True):
+            with self.subTest(uncertain=uncertain):
+                self.worker.cleaned_torrents = {("one", hash_), ("two", hash_)}
+                self.worker.timed_ignore_cache = self.worker.cleaned_torrents.copy()
+                self.worker.timed_ignore_cache_2 = self.worker.cleaned_torrents.copy()
+                self.client.torrents_info.return_value = [self.torrent]
+                self.client.torrents_delete.side_effect = TimeoutError() if uncertain else None
+                removed = delete_hashes_per_instance(
+                    self.worker, {"one": {hash_}}, delete_files=False
+                )
+                if uncertain:
+                    self.assertFalse(removed)
+                    self.assertIn(("one", hash_), self.worker.cleaned_torrents)
+                    self.client.torrents_info.return_value = []
+                    reconcile_removal_attempts(self.worker)
+                else:
+                    self.assertEqual(removed, {("one", hash_)})
+                self.assertEqual(self.worker.cleaned_torrents, {("two", hash_)})
+                self.assertEqual(self.worker.timed_ignore_cache, {("two", hash_)})
+                self.assertEqual(self.worker.timed_ignore_cache_2, {("two", hash_)})
 
     def test_blocked_candidate_backs_off_without_repeated_marking(self) -> None:
         """Log a refusal once and retry unchanged candidates only after five minutes."""

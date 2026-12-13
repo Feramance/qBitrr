@@ -1262,6 +1262,10 @@ When [`HitAndRunMode`](#hitandrunmode) = `"disabled"` (default), this rule suppl
 
 When a torrent has multiple trackers, every matching tracker with HnR enabled must clear. [`Priority`](#priority) affects sorting and ordinary limits only.
 
+With `Settings.AutoPauseResume` enabled, qBitrr can resume finished paused torrents (`pausedUP` on qBittorrent 4 and `stoppedUP` on qBittorrent 5) after their files pass inspection on the owning client. They remain eligible to resume while qBitrr's removal threshold is unmet or when verified HnR accounting shows they still need to seed. This also applies when HnR blocks removal for an unmet custom format. The `qBitrr-ignored` tag skips automatic completion processing, and the `qBitrr-free_space_paused` tag prevents auto-resume.
+
+When removal rules are enabled and tracker-dependent limits are unavailable, qBitrr keeps finished torrents paused and checks the limits again on a later poll. Finished paused torrents already in qBittorrent's super-seeding mode bypass the tracker-limit lookup and may resume after inspection. qBitrr also waits when a removal is due and HnR status is unverified. For Arr and qBittorrent-managed categories, qBitrr retries a failed resume only if the next scan still finds the torrent eligible in that category. The post-resume grace period starts once the owning qBittorrent client accepts the resume and applies only to that copy.
+
 ---
 
 ### TorrentLeech Example

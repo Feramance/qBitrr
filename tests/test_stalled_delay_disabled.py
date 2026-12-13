@@ -155,7 +155,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
         """Infinite stalled grace must not block independent percentage cleanup."""
         self.arr.allowed_stalled = True
         self.arr.stalled_delay = -1
-        self.arr.cleaned_torrents = {"HASH_CLEANED"}
+        self.arr.cleaned_torrents = {("default", "hash_cleaned")}
 
         now = time.time()
         torrent = SimpleNamespace(
@@ -184,7 +184,7 @@ class TestStalledDelayDisabled(unittest.TestCase):
         """Infinite stalled grace must not block independent slow-download cleanup."""
         self.arr.allowed_stalled = True
         self.arr.stalled_delay = -1
-        self.arr.cleaned_torrents = {"HASH_SLOW"}
+        self.arr.cleaned_torrents = {("default", "hash_slow")}
         self.arr.do_not_remove_slow = False
         self.arr._should_leave_alone = MagicMock(return_value=(False, 60, False, None, None))
 
@@ -219,7 +219,6 @@ class TestStalledDelayDisabled(unittest.TestCase):
         self.arr.in_tags = MagicMock(return_value=False)
         self.arr.process_entries = MagicMock(return_value=[(42, "HASH123")])
         self.arr._process_failed_individual = MagicMock()
-        self.arr.cleaned_torrents = {"HASH123"}
         now = time.time()
         torrent = SimpleNamespace(
             name="Movie",
@@ -234,19 +233,25 @@ class TestStalledDelayDisabled(unittest.TestCase):
             completion_on=0,
             eta=3600,
         )
-        for enabled, speed, qualifies in (
-            (True, 101, False),
-            (True, 100, True),
-            (True, 99, True),
-            (False, 0, False),
-            (True, None, False),
-            (True, -1, False),
-            (True, float("nan"), False),
+        for enabled, speed, inspected_on, qualifies in (
+            (True, 101, "seedbox", False),
+            (True, 100, "seedbox", True),
+            (True, 99, "seedbox", True),
+            (False, 0, "seedbox", False),
+            (True, None, "seedbox", False),
+            (True, -1, "seedbox", False),
+            (True, float("nan"), "seedbox", False),
+            (True, 0, "other-client", False),
         ):
             for delay, last_activity in ((15, now - 300), (15, now - 1200), (0, now - 300)):
                 with self.subTest(
-                    enabled=enabled, speed=speed, delay=delay, age=now - last_activity
+                    enabled=enabled,
+                    speed=speed,
+                    inspected_on=inspected_on,
+                    delay=delay,
+                    age=now - last_activity,
                 ):
+                    self.arr.cleaned_torrents = {(inspected_on, torrent.hash.lower())}
                     self.arr.stall_check_availability = enabled
                     self.arr.stalled_delay = delay
                     self.arr.allowed_stalled = delay != 0

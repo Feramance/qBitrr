@@ -27,7 +27,7 @@ from typing import Any
 CLASSIFIER_VERSION = "github-classifier-v1"
 SCHEMA_VERSION = 1
 MARKER_PREFIX = "<!-- automation-classification:v1:"
-CHECK_NAME = "automation/classification"
+CLASSIFICATION_STATUS = "automation/classification"
 MANAGED_PREFIXES = ("automation/", "codex/", "n8n/")
 
 ISSUE_CATEGORIES = (
@@ -668,39 +668,6 @@ def classify_live_issue(api: GitHubAPI, number: int, policy: Mapping[str, Any]) 
     update_classification_labels(api, number, labels, category, True)
 
 
-def create_check(api: GitHubAPI, head_sha: str, source_hint: str) -> int:
-    """Create the in-progress PR classification check."""
-    value = api.request(
-        "POST",
-        "/check-runs",
-        {
-            "name": CHECK_NAME,
-            "head_sha": head_sha,
-            "status": "in_progress",
-            "external_id": f"{CLASSIFIER_VERSION}:{source_hint}",
-            "output": {
-                "title": "Classifying pull request",
-                "summary": "Using base-branch policy.",
-            },
-        },
-    )
-    return int(value["id"])
-
-
-def finish_check(api: GitHubAPI, check_id: int, conclusion: str, title: str, summary: str) -> None:
-    """Finalize a check run so an in-progress check is never orphaned."""
-    api.request(
-        "PATCH",
-        f"/check-runs/{check_id}",
-        {
-            "status": "completed",
-            "conclusion": conclusion,
-            "completed_at": now_iso(),
-            "output": {"title": title, "summary": summary[:65000]},
-        },
-    )
-
-
 def current_base_sha(api: GitHubAPI, pull: Mapping[str, Any]) -> str:
     """Resolve the current tip of the pull request's target branch."""
     base_ref = str((pull.get("base") or {}).get("ref") or "")
@@ -714,11 +681,23 @@ def current_base_sha(api: GitHubAPI, pull: Mapping[str, Any]) -> str:
     return base_sha
 
 
+def publish_classification_status(
+    api: GitHubAPI, head_sha: str, state: str, description: str
+) -> None:
+    """Report classification against the PR head independently of Actions check suites."""
+    payload = {"context": CLASSIFICATION_STATUS, "state": state, "description": description}
+    if run_id := os.environ.get("GITHUB_RUN_ID"):
+        payload["target_url"] = f"https://github.com/{api.repository}/actions/runs/{run_id}"
+    api.request("POST", f"/statuses/{head_sha}", payload)
+
+
 def classify_live_pr(api: GitHubAPI, number: int, policy: Mapping[str, Any]) -> None:
-    """Fetch, classify, and persist one pull-request contract and head check."""
+    """Classify a pull request and report the result against its head commit."""
     pull = api.request("GET", f"/pulls/{number}")
-    head_sha = str((pull.get("head") or {}).get("sha") or "")
-    check_id = create_check(api, head_sha, "pending")
+    head_sha = str((pull.get("head") or {}).get("sha") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        raise RuntimeError("pull request head did not resolve to a commit SHA")
+    publish_classification_status(api, head_sha, "pending", "Classifying pull request")
     try:
         files = api.pages(f"/pulls/{number}/files")
         labels = labels_from_item(pull)
@@ -751,13 +730,12 @@ def classify_live_pr(api: GitHubAPI, number: int, policy: Mapping[str, Any]) -> 
         )
         upsert_contract_comment(api, number, result)
         update_classification_labels(api, number, labels, category, True)
-        api.request(
-            "PATCH", f"/check-runs/{check_id}", {"external_id": f"{CLASSIFIER_VERSION}:{source}"}
-        )
-        finish_check(api, check_id, "success", f"Classified as {category}", compact_json(result))
-    except Exception as error:
-        update_classification_labels(api, number, labels_from_item(pull), "ambiguous", False)
-        finish_check(api, check_id, "failure", "Classification failed", str(error))
+        publish_classification_status(api, head_sha, "success", f"Classified as {category}")
+    except Exception:
+        try:
+            update_classification_labels(api, number, labels_from_item(pull), "ambiguous", False)
+        finally:
+            publish_classification_status(api, head_sha, "failure", "Classification failed")
         raise
 
 

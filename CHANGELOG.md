@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Bug Fixes
-- Keep transfers above the configured speed threshold out of availability-based stalled handling and allow availability checks to be disabled per Arr instance (#675).
-
 ## v5.14.10-1 (07/12/2026)
 
 ### 🐛 Bug Fixes
@@ -82,6 +77,10 @@
 ## Unreleased
 
 ### Bug Fixes
+- Keep transfers above the configured speed threshold out of availability-based stalled handling and allow availability checks to be disabled per Arr instance (#675).
+- Recognize qBittorrent 5.x `stoppedUP` as complete and inspect each paused torrent on its owning client before resuming it. Keep finished paused torrents eligible to resume while verified hit-and-run obligations remain unmet (#673).
+- Use each qBittorrent client's tracker limits for resume, keep torrents paused when their removal policy cannot be verified, and recheck eligibility before retrying a failed resume.
+- Skip automatic file inspection, import, and resume for finished torrents tagged `qBitrr-ignored`.
 - Keep downloads paused on qBittorrent 5.x until enough disk space is available (#665).
 - Explain refused torrent removals, back off unchanged candidates for five minutes, and report actual removal outcomes separately (#639).
 - Remove verified empty metadata-stuck magnets after removal policies clear, and prevent them from blocking cleanup of other torrents sharing their save folder (#637, #527).
