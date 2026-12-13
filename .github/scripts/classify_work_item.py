@@ -27,6 +27,7 @@ from typing import Any
 CLASSIFIER_VERSION = "github-classifier-v1"
 SCHEMA_VERSION = 1
 MARKER_PREFIX = "<!-- automation-classification:v1:"
+CLASSIFICATION_STATUS = "automation/classification"
 MANAGED_PREFIXES = ("automation/", "codex/", "n8n/")
 
 ISSUE_CATEGORIES = (
@@ -680,10 +681,23 @@ def current_base_sha(api: GitHubAPI, pull: Mapping[str, Any]) -> str:
     return base_sha
 
 
+def publish_classification_status(
+    api: GitHubAPI, head_sha: str, state: str, description: str
+) -> None:
+    """Report classification against the PR head independently of Actions check suites."""
+    payload = {"context": CLASSIFICATION_STATUS, "state": state, "description": description}
+    if run_id := os.environ.get("GITHUB_RUN_ID"):
+        payload["target_url"] = f"https://github.com/{api.repository}/actions/runs/{run_id}"
+    api.request("POST", f"/statuses/{head_sha}", payload)
+
+
 def classify_live_pr(api: GitHubAPI, number: int, policy: Mapping[str, Any]) -> None:
-    """Fetch, classify, and persist one pull-request contract."""
+    """Classify a pull request and report the result against its head commit."""
     pull = api.request("GET", f"/pulls/{number}")
-    head_sha = str((pull.get("head") or {}).get("sha") or "")
+    head_sha = str((pull.get("head") or {}).get("sha") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        raise RuntimeError("pull request head did not resolve to a commit SHA")
+    publish_classification_status(api, head_sha, "pending", "Classifying pull request")
     try:
         files = api.pages(f"/pulls/{number}/files")
         labels = labels_from_item(pull)
@@ -716,8 +730,12 @@ def classify_live_pr(api: GitHubAPI, number: int, policy: Mapping[str, Any]) -> 
         )
         upsert_contract_comment(api, number, result)
         update_classification_labels(api, number, labels, category, True)
+        publish_classification_status(api, head_sha, "success", f"Classified as {category}")
     except Exception:
-        update_classification_labels(api, number, labels_from_item(pull), "ambiguous", False)
+        try:
+            update_classification_labels(api, number, labels_from_item(pull), "ambiguous", False)
+        finally:
+            publish_classification_status(api, head_sha, "failure", "Classification failed")
         raise
 
 

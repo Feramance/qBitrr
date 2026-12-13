@@ -25,7 +25,7 @@ def pull(title: str, author: str = "human", body: str = "", head: str = "topic")
         "body": body,
         "user": {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"},
         "base": {"ref": "master", "sha": "b" * 40, "repo": {"full_name": "o/r"}},
-        "head": {"ref": head, "sha": "h" * 40, "repo": {"full_name": "o/r"}},
+        "head": {"ref": head, "sha": "a" * 40, "repo": {"full_name": "o/r"}},
     }
 
 
@@ -375,32 +375,56 @@ class PullRequestTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(self.classify(value, files, labels, links), expected)
 
-    def test_failed_pr_classification_clears_ready_and_propagates_error(self) -> None:
-        class FailingAPI:
+    def test_pr_classification_publishes_status_on_pr_head(self) -> None:
+        class ClassifyAPI:
             repository = "o/r"
 
-            def request(self, method: str, path: str, payload=None):
+            def __init__(self, fail_on_files: bool) -> None:
+                self.fail_on_files = fail_on_files
+                self.states: list[str] = []
+
+            def request(self, method: str, path: str, payload: dict | None = None) -> dict:
                 if (method, path) == ("GET", "/pulls/10"):
-                    return pull("change")
+                    return pull("fix: repair classifier")
+                if (method, path) == ("GET", "/git/ref/heads/master"):
+                    return {"object": {"sha": "b" * 40}}
+                if (method, path) == ("POST", f"/statuses/{'a' * 40}"):
+                    assert payload is not None
+                    assert payload["context"] == "automation/classification"
+                    self.states.append(payload["state"])
+                    return {}
                 raise AssertionError((method, path, payload))
 
             def pages(self, path: str) -> list:
-                raise RuntimeError(f"failed to load {path}")
+                assert path == "/pulls/10/files"
+                if self.fail_on_files:
+                    raise RuntimeError(f"failed to load {path}")
+                return changed(".github/workflows/ci.yml")
 
-        with (
-            patch.object(classifier, "update_classification_labels") as update_labels,
-            self.assertRaisesRegex(RuntimeError, r"failed to load /pulls/10/files"),
-        ):
-            classifier.classify_live_pr(FailingAPI(), 10, POLICY)
-        update_labels.assert_called_once()
-        self.assertEqual(update_labels.call_args.args[3:], ("ambiguous", False))
+        for failed in (False, True):
+            with (
+                self.subTest(failed=failed),
+                patch.object(classifier, "update_classification_labels") as update_labels,
+                patch.object(classifier, "upsert_contract_comment") as publish_contract,
+            ):
+                api = ClassifyAPI(failed)
+                if failed:
+                    with self.assertRaisesRegex(RuntimeError, r"failed to load /pulls/10/files"):
+                        classifier.classify_live_pr(api, 10, POLICY)
+                    publish_contract.assert_not_called()
+                    self.assertEqual(update_labels.call_args.args[3:], ("ambiguous", False))
+                else:
+                    classifier.classify_live_pr(api, 10, POLICY)
+                    publish_contract.assert_called_once()
+                    self.assertEqual(update_labels.call_args.args[3:], ("ci", True))
+                self.assertEqual(api.states, ["pending", "failure" if failed else "success"])
 
 
 class WorkflowSecurityTests(unittest.TestCase):
     def test_pr_classifier_uses_only_immutable_base_sha(self) -> None:
         workflow = (Path(__file__).parents[2] / "workflows" / "classify-prs.yml").read_text()
         self.assertIn("pull_request_target:", workflow)
-        self.assertIn("name: automation/classification", workflow)
+        self.assertIn("statuses: write", workflow)
         self.assertNotIn("checks: write", workflow)
         self.assertIn("github.event.pull_request.base.sha || github.sha", workflow)
         self.assertNotIn("github.event.pull_request.head.sha", workflow)
