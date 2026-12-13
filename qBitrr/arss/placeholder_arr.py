@@ -265,11 +265,13 @@ class PlaceHolderArr(ArrBase):
         if self.category in self.manager.qbit_managed_categories:
             self._apply_qbit_seeding_config()
 
-    def process_torrents(self):
-        """Classify current placeholder-category torrents and rebuild removal requests."""
+    def process_torrents(self) -> None:
+        """Classify current placeholder-category torrents and rebuild action requests."""
         try:
             try:
                 self._sync_loop_settings_from_config()
+                self.resume_by_instance.clear()
+                self.resume.clear()
                 self._reset_removal_requests(cross_arr=True)
                 torrents_with_instances = with_retry(
                     lambda: self._get_torrents_from_all_instances(),

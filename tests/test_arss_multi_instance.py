@@ -993,6 +993,57 @@ class TestPlaceHolderArrPauseRetention(unittest.TestCase):
 
         self.assertEqual(dict(arr.resume_by_instance), {"vpn": {"hash1"}})
 
+    def test_resume_retry_requires_current_placeholder_category(self) -> None:
+        """A failed resume may retry only after the torrent is classified again."""
+        arr = _bare_placeholder_arr()
+        arr.category = "managed"
+        arr._torrent_important_trackers_cache = {}
+        arr.manager.qbit_manager.should_delay_torrent_scan = False
+        torrent = SimpleNamespace(hash="hash1", category=arr.category)
+        other = SimpleNamespace(hash="other", category=arr.category)
+        client = MagicMock()
+        client.torrents_resume.side_effect = [qbittorrentapi.APIConnectionError(), None]
+
+        def classify(candidate: SimpleNamespace, instance_name: str, **_kwargs: object) -> None:
+            if candidate is torrent:
+                arr.resume_by_instance[instance_name].add(candidate.hash)
+
+        with (
+            patch.multiple(
+                arr,
+                _sync_loop_settings_from_config=MagicMock(),
+                _reset_removal_requests=MagicMock(),
+                _get_torrents_from_all_instances=MagicMock(
+                    return_value=[("vpn", torrent), ("vpn", other)]
+                ),
+                _get_qbit_client=MagicMock(return_value=client),
+                _process_single_torrent=MagicMock(side_effect=classify),
+                process=arr._process_resume,
+            ),
+            patch.object(
+                Arr, "merge_global_tracker_configured_add_tags", return_value=frozenset()
+            ),
+            patch("qBitrr.arss.placeholder_arr.has_internet", return_value=True),
+            patch(
+                "qBitrr.arss.qbit_side_effects.get_auto_pause_resume_effective", return_value=True
+            ),
+            patch("qBitrr.arss.qbit_side_effects.with_retry", side_effect=lambda fn, **_: fn()),
+        ):
+            arr.process_torrents()
+            client.torrents_resume.assert_called_once_with(torrent_hashes=[torrent.hash])
+            self.assertEqual(arr.resume_by_instance, {"vpn": {torrent.hash}})
+
+            torrent.category = "moved"
+            arr.resume.add(torrent.hash)
+            arr.process_torrents()
+            client.torrents_resume.assert_called_once()
+            self.assertFalse(arr.resume_by_instance)
+            self.assertFalse(arr.resume)
+
+            torrent.category = arr.category
+            arr.process_torrents()
+            self.assertEqual(client.torrents_resume.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
