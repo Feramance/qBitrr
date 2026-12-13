@@ -18,6 +18,7 @@ import requests
 from qbittorrentapi import TorrentDictionary, TorrentStates
 
 from qBitrr.arss.arr_shared import _TrackerDataUnavailable
+from qBitrr.arss.torrent_limits import HnRStatus
 
 
 class TorrentInspect:
@@ -100,6 +101,7 @@ class TorrentInspect:
             TorrentStates.UPLOADING,
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
         )
 
@@ -117,6 +119,7 @@ class TorrentInspect:
             TorrentStates.UPLOADING,
             TorrentStates.STALLED_UPLOAD,
             TorrentStates.PAUSED_UPLOAD,
+            TorrentStates.STOPPED_UPLOAD,
             TorrentStates.QUEUED_UPLOAD,
             TorrentStates.FORCED_UPLOAD,
             TorrentStates.CHECKING_UPLOAD,
@@ -396,8 +399,8 @@ class TorrentInspect:
 
     def _process_single_torrent_paused(
         self, torrent: qbittorrentapi.TorrentDictionary, instance_name: str = "default"
-    ):
-        self.timed_ignore_cache.add(torrent.hash)
+    ) -> None:
+        """Queue a resume for an incomplete paused torrent on its owning client."""
         self.resume_by_instance[instance_name].add(torrent.hash)
         self.logger.debug(
             "Resuming incomplete paused torrent: "
@@ -626,24 +629,31 @@ class TorrentInspect:
             self._mark_for_deletion(torrent, "slow torrent deletion", instance_name=instance_name)
 
     def _process_single_torrent_delete_cfunmet(
-        self, torrent: qbittorrentapi.TorrentDictionary, instance_name: str = ""
-    ):
-        if self._hnr_allows_delete(torrent, "CF unmet deletion"):
-            self._mark_for_deletion(
-                torrent, "CF unmet deletion", instance_name=instance_name or "default"
-            )
+        self, torrent: qbittorrentapi.TorrentDictionary, instance_name: str = "default"
+    ) -> HnRStatus:
+        """Queue custom-format removal if HnR clears and return the seeding decision."""
+        reason = "CF unmet deletion"
+        status = self._hnr_status(
+            torrent, reason, instance_name=instance_name if instance_name != "default" else None
+        )
+        if status is HnRStatus.CLEARED:
+            self._mark_for_deletion(torrent, reason, instance_name=instance_name)
+        return status
 
     def _process_single_torrent_delete_ratio_seed(
         self,
         torrent: qbittorrentapi.TorrentDictionary,
         limit_meta: tuple[dict, dict] | None = None,
         instance_name: str = "default",
-    ):
+    ) -> HnRStatus:
+        """Queue seeding-limit removal only when HnR is cleared."""
         if limit_meta is not None:
             data_settings, data_torrent = limit_meta
         else:
             try:
-                data_settings, data_torrent = self._get_torrent_limit_meta(torrent)
+                data_settings, data_torrent = self._get_torrent_limit_meta(
+                    torrent, instance_name=instance_name if instance_name != "default" else None
+                )
             except _TrackerDataUnavailable:
                 self.logger.warning(
                     "Skipping ratio/seed deletion for torrent '%s' (%s) this pass because "
@@ -651,16 +661,19 @@ class TorrentInspect:
                     getattr(torrent, "name", "<unknown>"),
                     getattr(torrent, "hash", "<unknown>"),
                 )
-                return
+                return HnRStatus.UNVERIFIED
         r_dat = data_settings.get("ratio_limit", -5)
         r_tor = data_torrent.get("ratio_limit", -5)
         t_dat = data_settings.get("seeding_time_limit", -5)
         t_tor = data_torrent.get("seeding_time_limit", -5)
         ratio_limit = max(r_dat, r_tor) if (r_dat > 0 or r_tor > 0) else -5
         seeding_time_limit = max(t_dat, t_tor) if (t_dat > 0 or t_tor > 0) else -5
-        if self._hnr_allows_delete(
-            torrent, "ratio/seed limit deletion", data_settings=data_settings
-        ):
+        status = self._hnr_status(
+            torrent,
+            "ratio/seed limit deletion",
+            instance_name=instance_name if instance_name != "default" else None,
+        )
+        if status is HnRStatus.CLEARED:
             self._mark_for_deletion(
                 torrent,
                 "ratio/seed limit deletion",
@@ -668,19 +681,22 @@ class TorrentInspect:
                 seeding_time_limit=seeding_time_limit,
                 instance_name=instance_name,
             )
+        return status
 
     def _process_single_torrent_process_files(
         self,
         torrent: qbittorrentapi.TorrentDictionary,
         special_case: bool = False,
         instance_name: str = "default",
-    ):
+    ) -> None:
+        """Inspect files and record successful checks for the owning client."""
+        key = (instance_name, torrent.hash.lower())
         _remove_files = set()
         total = len(torrent.files)
         if total == 0:
             return
         elif special_case:
-            self.special_casing_file_check.add(torrent.hash)
+            self.special_casing_file_check.add(key)
         for file in torrent.files:
             if not hasattr(file, "name"):
                 continue
@@ -743,7 +759,7 @@ class TorrentInspect:
         elif _remove_files:
             self.change_priority_by_instance[instance_name][torrent.hash] = list(_remove_files)
         else:
-            self.cleaned_torrents.add(torrent.hash)
+            self.cleaned_torrents.add(key)
 
     def _process_single_completed_paused_torrent(
         self,

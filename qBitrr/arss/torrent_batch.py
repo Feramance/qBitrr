@@ -136,7 +136,7 @@ class TorrentBatch:
                     continue
                 path = validate_and_return_torrent_file(torrent.content_path)
                 if not path.exists():
-                    self.timed_ignore_cache.add(torrent.hash)
+                    self.timed_ignore_cache.add((instance_name, torrent.hash.lower()))
                     self.logger.warning(
                         "Missing Torrent: [%s] %s (%s) - File does not seem to exist: %s",
                         torrent.state_enum,
@@ -147,7 +147,7 @@ class TorrentBatch:
                     continue
                 if path in self.sent_to_scan:
                     continue
-                if torrent.hash not in self.cleaned_torrents:
+                if (instance_name, torrent.hash.lower()) not in self.cleaned_torrents:
                     continue
                 if not self._enforce_import_file_allowlist(torrent, path, instance_name):
                     continue
@@ -253,10 +253,11 @@ class TorrentBatch:
                 )
                 still_pending[instance_name] = set(hashes)
                 continue
-            for k in updated_recheck:
-                if k not in self.timed_ignore_cache_2:
-                    self.timed_ignore_cache_2.add(k)
-                    self.timed_ignore_cache.add(k)
+            for hash_ in updated_recheck:
+                key = (instance_name, hash_.lower())
+                if key not in self.timed_ignore_cache_2:
+                    self.timed_ignore_cache_2.add(key)
+                    self.timed_ignore_cache.add(key)
         self.recheck_by_instance = still_pending
 
     def _log_deletion_summary_line(self, candidates: int, removed: int, pending: int) -> None:
@@ -283,7 +284,6 @@ class TorrentBatch:
         qm = self.manager.qbit_manager
         stalled_since = getattr(self, "_stalled_up_since", None)
         for h in hashes:
-            self.cleaned_torrents.discard(h)
             self.sent_to_scan_hashes.discard(h)
             if stalled_since is not None:
                 stalled_since.pop(h, None)
@@ -607,10 +607,9 @@ class TorrentBatch:
             self.needs_cleanup = True
         if self.change_priority:
             still_pending_legacy: dict[str, list] = {}
-            primary_client = self._get_primary_qbit_client()
+            primary = self._get_primary_qbit_client_with_instance()
             for hash_, files in list(self.change_priority.items()):
-                self.cleaned_torrents.discard(hash_)
-                if primary_client is None:
+                if primary is None:
                     name = self.manager.qbit_manager.name_cache.get(hash_, hash_)
                     self.logger.warning(
                         "Cannot update file priority for %s (%s): no qBit client",
@@ -619,9 +618,12 @@ class TorrentBatch:
                     )
                     still_pending_legacy[hash_] = files
                     continue
+                instance_name, primary_client = primary
+                key = (instance_name, hash_.lower())
+                self.cleaned_torrents.discard(key)
                 try:
                     self._apply_file_priority_update(primary_client, hash_, files)
-                    self.cleaned_torrents.add(hash_)
+                    self.cleaned_torrents.add(key)
                 except Exception:
                     still_pending_legacy[hash_] = files
             self.change_priority = still_pending_legacy
@@ -629,6 +631,8 @@ class TorrentBatch:
         for instance_name, hash_map in list(self.change_priority_by_instance.items()):
             if not hash_map:
                 continue
+            for hash_ in hash_map:
+                self.cleaned_torrents.discard((instance_name, hash_.lower()))
             client = self._get_qbit_client(instance_name)
             if client is None:
                 self.logger.warning(
@@ -639,10 +643,9 @@ class TorrentBatch:
                 still_pending_by_instance[instance_name].update(hash_map)
                 continue
             for hash_, files in list(hash_map.items()):
-                self.cleaned_torrents.discard(hash_)
                 try:
                     self._apply_file_priority_update(client, hash_, files)
-                    self.cleaned_torrents.add(hash_)
+                    self.cleaned_torrents.add((instance_name, hash_.lower()))
                 except Exception:
                     still_pending_by_instance[instance_name][hash_] = files
         self.change_priority_by_instance = still_pending_by_instance

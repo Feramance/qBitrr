@@ -77,7 +77,7 @@ def _mutate_hashes_by_instance(
                 after_success(client, instance_name, hashes)
         if add_to_timed_ignore:
             for torrent_hash in hashes:
-                worker.timed_ignore_cache.add(torrent_hash)
+                worker.timed_ignore_cache.add((instance_name, torrent_hash.lower()))
     setattr(worker, bucket_attr, still_pending)
 
 
@@ -104,9 +104,10 @@ def _mutate_legacy_hash_set(
                 torrent_hash,
                 qbit_manager.name_cache.get(torrent_hash),
             )
-    primary = worker._get_primary_qbit_client()
+    primary = worker._get_primary_qbit_client_with_instance()
     if primary is not None:
-        api = getattr(primary, api_method)
+        instance_name, client = primary
+        api = getattr(client, api_method)
         with contextlib.suppress(Exception):
             with_retry(
                 lambda a=api, hs=hashes: a(torrent_hashes=list(hs)),
@@ -115,9 +116,9 @@ def _mutate_legacy_hash_set(
                 max_backoff=3,
                 exceptions=_QBIT_WRITE_RETRY_EXCEPTIONS,
             )
-    if add_to_timed_ignore:
-        for torrent_hash in hashes:
-            worker.timed_ignore_cache.add(torrent_hash)
+            if add_to_timed_ignore:
+                for torrent_hash in hashes:
+                    worker.timed_ignore_cache.add((instance_name, torrent_hash.lower()))
     hashes.clear()
 
 
@@ -318,6 +319,21 @@ def _confirm_removal_attempt(worker: Any, key: tuple[str, str]) -> None:
         arr._queue_failed_delete(hash_, entry, {hash_} if skip else set(), object_id=object_id)
 
 
+def _forget_torrent_checks(worker: Any, instance: str, hash_: str) -> None:
+    """Clear inspection and grace periods for a confirmed removal on this client."""
+    key = (instance, hash_.lower())
+    if (cleaned := getattr(worker, "cleaned_torrents", None)) is not None:
+        cleaned.discard(key)
+    for name in ("special_casing_file_check", "timed_ignore_cache", "timed_ignore_cache_2"):
+        if (cache := getattr(worker, name, None)) is not None:
+            with contextlib.suppress(KeyError):
+                cache.remove(key)
+    if pending := getattr(worker, "change_priority_by_instance", {}).get(instance):
+        for pending_hash in tuple(pending):
+            if pending_hash.lower() == key[1]:
+                del pending[pending_hash]
+
+
 def complete_removal_followups(worker: Any, hashes: set[str]) -> None:
     """Release saved follow-ups after every targeted client confirmed removal."""
     targets = {hash_.lower() for hash_ in hashes}
@@ -342,6 +358,7 @@ def reconcile_removal_attempts(worker: Any) -> None:
             if matches:
                 del worker._pending_client_removals[key]
                 continue
+            _forget_torrent_checks(worker, instance, hash_)
             absent = True
             for peer in peers - {instance}:
                 peer_client = worker._get_qbit_client(peer)
@@ -518,6 +535,7 @@ def delete_hashes_per_instance(
                     )
                 )
                 if result:
+                    _forget_torrent_checks(worker, instance_name, hash_)
                     getattr(worker, "_blocked_removals", {}).pop(
                         (instance_name, hash_.lower()), None
                     )
