@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.14.11-2 (15/12/2026)
+
+### 🔧 Maintenance
+- [chore(deps): bump immer from 11.2.13 to 11.2.14 in /webui (#683)](https://github.com/Feramance/qBitrr/commit/db206774f26b0dff694bc833ce27aec330048954) - @Feramance
+
+---
+
 ## v5.14.11-1 (13/12/2026)
 
 ### 🐛 Bug Fixes
