@@ -353,7 +353,7 @@ Optimize for private tracker requirements:
 
 ### Current Version
 
-**Latest Release**: v5.14.11-2
+**Latest Release**: v5.14.11-3
 
 - ✅ Production ready
 - ✅ Active development
