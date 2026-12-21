@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.14.11-3 (21/12/2026)
+
+### 🔧 Maintenance
+- [chore(deps-dev): bump @types/react from 19.3.0 to 19.3.4 in /webui (#687)](https://github.com/Feramance/qBitrr/commit/fbe49c509a59cb5ff11df4fafd3b0684ae96b400) - @Feramance
+
+---
+
 ## v5.14.11-2 (15/12/2026)
 
 ### 🔧 Maintenance
