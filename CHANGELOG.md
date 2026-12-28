@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.14.11-4 (28/12/2026)
+
+### 🔧 Maintenance
+- [chore(deps-dev): bump vite from 8.3.8 to 8.4.6 in /webui (#690)](https://github.com/Feramance/qBitrr/commit/ea35d48639bd07c26a3bba5fc25a1d1917f4ee5a) - @Feramance
+
+---
+
 ## v5.14.11-3 (21/12/2026)
 
 ### 🔧 Maintenance
